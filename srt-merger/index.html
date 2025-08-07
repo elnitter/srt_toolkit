@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRT Merger</title>
+    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../shared/styles.css">
+</head>
+<body>
+    <div class="container">
+        <div class="nav-links">
+            <a href="../index.html">← Home</a>
+            <a href="../text-to-srt/index.html">Text to SRT</a>
+            <a href="../srt-processor/index.html">SRT Processor</a>
+            <a href="../srt-to-text/index.html">SRT to Text</a>
+        </div>
+        
+        <h1>SRT Merger</h1>
+        
+        <label for="fileInput">Choose SRT File (optional):</label>
+        <input type="file" id="fileInput" accept=".srt" style="margin-bottom: 20px;">
+        
+        <label for="input">Input SRT:</label>
+        <textarea id="input" placeholder="Paste your SRT content here or choose a file above..."></textarea>
+        
+        <div class="merge-controls">
+            <label for="mergeSlider">Merge Duration: <span id="sliderValue">10</span> seconds</label>
+            <input type="range" id="mergeSlider" min="1" max="30" value="10" style="width: 100%; margin-bottom: 20px;">
+        </div>
+        
+        <label for="output">Merged SRT:</label>
+        <textarea id="output" readonly></textarea>
+        
+        <div class="file-name-section">
+            <label for="fileName">Output File Name:</label>
+            <div class="file-name-input">
+                <input type="text" id="fileName" value="merged">
+                <span class="file-extension">.srt</span>
+            </div>
+        </div>
+        
+        <a id="download" href="#" download="merged.srt">Download SRT</a>
+        
+        <div id="summary" class="info-box"></div>
+        
+        <div id="error"></div>
+    </div>
+
+    <script src="srt-merger.js"></script>
+</body>
+</html>
