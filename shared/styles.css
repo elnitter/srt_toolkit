@@ -1,13 +1,17 @@
 :root {
-    --color-beige: #D1CCBD;
-    --color-beige-light: #E5E2D9;
-    --color-beige-dark: #B8B3A5;
-    --color-red: #9A3324;
-    --color-red-light: #B85B4D;
-    --color-red-dark: #7C2A1D;
-    --color-yellow: #F2A900;
-    --color-yellow-light: #FFB824;
-    --color-yellow-dark: #C28700;
+    --color-primary: #8B9DC3;
+    --color-primary-light: #B8C5E0;
+    --color-primary-dark: #6B7FA3;
+    --color-secondary: #DDB892;
+    --color-secondary-light: #F0D4B8;
+    --color-secondary-dark: #C4A373;
+    --color-accent: #A8DADC;
+    --color-accent-light: #C7E9EA;
+    --color-accent-dark: #7BC3C6;
+    --color-background: #F1F3F4;
+    --color-surface: #FFFFFF;
+    --color-text: #2C3E50;
+    --color-text-light: #5D6D7E;
 }
 
 body {
@@ -15,18 +19,20 @@ body {
     max-width: 800px;
     margin: 0 auto;
     padding: 20px;
-    background-color: var(--color-beige-light);
-    color: #333;
+    background: linear-gradient(135deg, var(--color-background) 0%, var(--color-accent-light) 100%);
+    min-height: 100vh;
+    color: var(--color-text);
 }
 
 h1 {
-    color: var(--color-red);
+    color: var(--color-primary-dark);
     text-align: center;
     margin-bottom: 30px;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
 h2 {
-    color: var(--color-red-dark);
+    color: var(--color-primary);
     margin-bottom: 15px;
 }
 
@@ -34,11 +40,18 @@ textarea, input[type="text"] {
     width: 100%;
     margin-bottom: 20px;
     font-family: 'Lato', sans-serif;
-    border: 1px solid var(--color-beige-dark);
-    border-radius: 4px;
-    padding: 10px;
-    background-color: #FFFFFF;
+    border: 2px solid var(--color-accent);
+    border-radius: 8px;
+    padding: 12px;
+    background-color: var(--color-surface);
     box-sizing: border-box;
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+textarea:focus, input[type="text"]:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px rgba(139, 157, 195, 0.2);
 }
 
 textarea {
@@ -48,46 +61,60 @@ textarea {
 #download, .tool-link {
     display: inline-block;
     margin-top: 10px;
-    background-color: var(--color-yellow);
+    background: linear-gradient(135deg, var(--color-secondary) 0%, var(--color-secondary-dark) 100%);
     color: #FFF;
     text-decoration: none;
-    padding: 10px 20px;
-    border-radius: 4px;
+    padding: 12px 24px;
+    border-radius: 25px;
     font-weight: bold;
-    transition: background-color 0.3s;
+    transition: all 0.3s ease;
+    box-shadow: 0 4px 15px rgba(221, 184, 146, 0.3);
 }
 
 #download:hover, .tool-link:hover {
-    background-color: var(--color-yellow-dark);
+    background: linear-gradient(135deg, var(--color-secondary-dark) 0%, var(--color-secondary) 100%);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(221, 184, 146, 0.4);
 }
 
 #error {
-    color: var(--color-red);
+    color: #E74C3C;
     margin-top: 10px;
     font-weight: bold;
+    background-color: #FADBD8;
+    padding: 10px;
+    border-radius: 8px;
+    border-left: 4px solid #E74C3C;
 }
 
 #downloadWarning {
-    color: var(--color-red);
+    color: #E74C3C;
     margin-top: 10px;
     font-weight: bold;
+    background-color: #FADBD8;
+    padding: 10px;
+    border-radius: 8px;
+    border-left: 4px solid #E74C3C;
 }
 
 .info-box {
     width: 100%;
     margin-top: 20px;
-    background-color: var(--color-beige);
-    padding: 15px;
-    border-radius: 4px;
+    background: linear-gradient(135deg, var(--color-accent-light) 0%, var(--color-accent) 100%);
+    padding: 20px;
+    border-radius: 12px;
     font-size: 0.9em;
     box-sizing: border-box;
+    border: 1px solid var(--color-accent-dark);
+    box-shadow: 0 2px 10px rgba(168, 218, 220, 0.2);
 }
 
 label {
     display: block;
-    margin-bottom: 5px;
-    color: var(--color-red-dark);
-    font-weight: bold;
+    margin-bottom: 8px;
+    color: var(--color-primary-dark);
+    font-weight: 600;
+    font-size: 0.95em;
 }
 
 .file-name-section {
@@ -107,20 +134,23 @@ label {
 }
 
 .file-extension {
-    background-color: var(--color-beige);
-    padding: 10px;
-    border: 1px solid var(--color-beige-dark);
+    background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-dark) 100%);
+    color: var(--color-text);
+    padding: 12px;
+    border: 2px solid var(--color-accent);
     border-left: none;
-    border-top-right-radius: 4px;
-    border-bottom-right-radius: 4px;
-    font-weight: bold;
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+    font-weight: 600;
 }
 
 .container {
-    background-color: #FFFFFF;
-    padding: 30px;
-    border-radius: 8px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+    background-color: var(--color-surface);
+    padding: 40px;
+    border-radius: 20px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .nav-links {
@@ -129,14 +159,19 @@ label {
 }
 
 .nav-links a {
-    color: var(--color-red);
+    color: var(--color-primary);
     text-decoration: none;
     margin: 0 15px;
-    font-weight: bold;
+    font-weight: 600;
+    padding: 8px 16px;
+    border-radius: 20px;
+    transition: all 0.3s ease;
 }
 
 .nav-links a:hover {
-    text-decoration: underline;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    transform: translateY(-1px);
 }
 
 .options {
@@ -162,18 +197,27 @@ label {
 }
 
 .tool-card {
-    background-color: var(--color-beige);
-    padding: 20px;
-    border-radius: 8px;
+    background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-accent-light) 100%);
+    padding: 30px;
+    border-radius: 16px;
     text-align: center;
+    transition: all 0.3s ease;
+    border: 1px solid var(--color-accent);
+    box-shadow: 0 4px 15px rgba(168, 218, 220, 0.2);
+}
+
+.tool-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 8px 25px rgba(168, 218, 220, 0.3);
 }
 
 .tool-card h2 {
     margin-top: 0;
-    color: var(--color-red);
+    color: var(--color-primary);
 }
 
 .tool-card p {
     margin-bottom: 20px;
-    color: var(--color-red-dark);
+    color: var(--color-text-light);
+    line-height: 1.6;
 }
