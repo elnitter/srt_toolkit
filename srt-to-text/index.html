@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRT to Text Format Converter</title>
+    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../shared/styles.css">
+</head>
+<body>
+    <div class="container">
+        <div class="nav-links">
+            <a href="../index.html">← Home</a>
+            <a href="../text-to-srt/index.html">Text to SRT</a>
+            <a href="../srt-processor/index.html">SRT Processor</a>
+        </div>
+        
+        <h1>SRT to Text Format Converter</h1>
+        
+        <label for="input">Input SRT:</label>
+        <textarea id="input" placeholder="Paste your SRT content here..."></textarea>
+        
+        <label for="format">Output Format:</label>
+        <input type="text" id="format" value="HH:MM:SS \n<Text>\n" placeholder="e.g., HH:MM:SS <Text>">
+        <div class="info-box">
+            Available placeholders:
+            <ul>
+                <li><strong>HH:MM:SS</strong> or <strong>hh:mm:ss</strong> - Time in hours:minutes:seconds</li>
+                <li><strong>&lt;Text&gt;</strong> - Subtitle text</li>
+            </ul>
+            Example format: "[HH:MM:SS] &lt;Text&gt;" will output: "[00:00:00] This is the subtitle text"
+        </div>
+        
+        <label for="output">Converted Text:</label>
+        <textarea id="output" readonly></textarea>
+        
+        <div class="file-name-section">
+            <label for="fileName">Output File Name:</label>
+            <div class="file-name-input">
+                <input type="text" id="fileName" value="output">
+                <span class="file-extension">.txt</span>
+            </div>
+        </div>
+        
+        <a id="download" href="#" download="output.txt">Download Text</a>
+        
+        <div id="summary" class="info-box"></div>
+        
+        <div id="error"></div>
+    </div>
+    <script src="srt-to-text.js"></script>
+</body>
+</html>
