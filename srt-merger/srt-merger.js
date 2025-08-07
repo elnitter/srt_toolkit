@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('mergeSlider').addEventListener('input', handleSliderChange);
     document.getElementById('fileName').addEventListener('input', updateDownloadLink);
     document.getElementById('fileInput').addEventListener('change', handleFileInput);
+    document.getElementById('breakOnPeriods').addEventListener('change', handleInput);
 });
 
 function handleFileInput(event) {
@@ -173,7 +174,13 @@ function mergeGroup(group) {
 
     const startTime = group[0].startTime;
     const endTime = group[group.length - 1].endTime;
-    const combinedText = group.map(entry => entry.text).join(' ');
+    let combinedText = group.map(entry => entry.text).join(' ');
+    
+    // Break on periods if checkbox is checked
+    const breakOnPeriods = document.getElementById('breakOnPeriods').checked;
+    if (breakOnPeriods) {
+        combinedText = combinedText.replace(/\. /g, '.\n');
+    }
 
     return {
         id: group[0].id,
