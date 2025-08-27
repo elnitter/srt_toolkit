@@ -8,7 +8,6 @@ document.getElementById('input').addEventListener('input', handleInput);
 document.getElementById('fileName').addEventListener('input', updateDownloadLink);
 document.getElementById('splitLines').addEventListener('change', handleInput);
 document.getElementById('ignoreLineBreaks').addEventListener('change', handleInput);
-document.getElementById('ensureGaps').addEventListener('change', handleInput);
 
 function handleInput() {
     processSRT();
@@ -107,7 +106,7 @@ function parseTimecode(timecode) {
 }
 
 // Function to ensure gaps between subtitles
-function ensureGaps(entries) {
+function ensureGapsBetweenSubtitles(entries) {
     const gapMs = 80; // 80ms gap
     
     for (let i = 0; i < entries.length - 1; i++) {
@@ -138,7 +137,6 @@ function processSRT() {
         const input = document.getElementById('input').value;
         const splitLines = document.getElementById('splitLines').checked;
         const ignoreLineBreaks = document.getElementById('ignoreLineBreaks').checked;
-        const ensureGaps = document.getElementById('ensureGaps').checked;
         const entries = input.trim().split('\n\n');
         let processedEntries = [];
 
@@ -155,10 +153,8 @@ function processSRT() {
             processedEntries.push({ id, timecode, text });
         });
 
-        // Ensure gaps between subtitles if option is checked
-        if (ensureGaps) {
-            processedEntries = ensureGaps(processedEntries);
-        }
+        // Always ensure gaps between subtitles
+        processedEntries = ensureGapsBetweenSubtitles(processedEntries);
 
         // Add dashes to connect related subtitles
         for (let i = 0; i < processedEntries.length - 1; i++) {
