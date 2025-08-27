@@ -8,6 +8,7 @@ document.getElementById('input').addEventListener('input', handleInput);
 document.getElementById('fileName').addEventListener('input', updateDownloadLink);
 document.getElementById('splitLines').addEventListener('change', handleInput);
 document.getElementById('ignoreLineBreaks').addEventListener('change', handleInput);
+document.getElementById('ensureGaps').addEventListener('change', handleInput);
 
 function handleInput() {
     processSRT();
@@ -77,11 +78,67 @@ function updateFileNameAndLink() {
     updateDownloadLink(content);
 }
 
+// Function to convert SRT time format to milliseconds
+function timeToMs(timeString) {
+    const [time, ms] = timeString.split(',');
+    const [hours, minutes, seconds] = time.split(':').map(Number);
+    return (hours * 3600 + minutes * 60 + seconds) * 1000 + Number(ms || 0);
+}
+
+// Function to convert milliseconds back to SRT time format
+function msToTime(ms) {
+    const hours = Math.floor(ms / 3600000);
+    const minutes = Math.floor((ms % 3600000) / 60000);
+    const seconds = Math.floor((ms % 60000) / 1000);
+    const milliseconds = ms % 1000;
+    
+    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')},${milliseconds.toString().padStart(3, '0')}`;
+}
+
+// Function to parse timecode and extract start/end times
+function parseTimecode(timecode) {
+    const [startTime, endTime] = timecode.split(' --> ');
+    return {
+        start: startTime.trim(),
+        end: endTime.trim(),
+        startMs: timeToMs(startTime.trim()),
+        endMs: timeToMs(endTime.trim())
+    };
+}
+
+// Function to ensure gaps between subtitles
+function ensureGaps(entries) {
+    const gapMs = 80; // 80ms gap
+    
+    for (let i = 0; i < entries.length - 1; i++) {
+        const currentEntry = entries[i];
+        const nextEntry = entries[i + 1];
+        
+        const currentTiming = parseTimecode(currentEntry.timecode);
+        const nextTiming = parseTimecode(nextEntry.timecode);
+        
+        // If current subtitle ends too close to or after the next one starts
+        if (currentTiming.endMs >= nextTiming.startMs - gapMs) {
+            // Adjust current subtitle's end time to be 80ms before next subtitle starts
+            const newEndMs = nextTiming.startMs - gapMs;
+            
+            // Make sure we don't make the subtitle too short (minimum 200ms duration)
+            const minEndMs = currentTiming.startMs + 200;
+            const adjustedEndMs = Math.max(newEndMs, minEndMs);
+            
+            currentEntry.timecode = `${currentTiming.start} --> ${msToTime(adjustedEndMs)}`;
+        }
+    }
+    
+    return entries;
+}
+
 function processSRT() {
     try {
         const input = document.getElementById('input').value;
         const splitLines = document.getElementById('splitLines').checked;
         const ignoreLineBreaks = document.getElementById('ignoreLineBreaks').checked;
+        const ensureGaps = document.getElementById('ensureGaps').checked;
         const entries = input.trim().split('\n\n');
         let processedEntries = [];
 
@@ -97,6 +154,11 @@ function processSRT() {
 
             processedEntries.push({ id, timecode, text });
         });
+
+        // Ensure gaps between subtitles if option is checked
+        if (ensureGaps) {
+            processedEntries = ensureGaps(processedEntries);
+        }
 
         // Add dashes to connect related subtitles
         for (let i = 0; i < processedEntries.length - 1; i++) {
