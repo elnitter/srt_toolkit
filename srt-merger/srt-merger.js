@@ -10,6 +10,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('fileName').addEventListener('input', updateDownloadLink);
     document.getElementById('fileInput').addEventListener('change', handleFileInput);
     document.getElementById('breakOnPeriods').addEventListener('change', handleInput);
+    document.getElementById('showTimestamps').addEventListener('change', handleInput);
+    
+    // Initialize slider value display
+    handleSliderChange();
 });
 
 function handleFileInput(event) {
@@ -30,7 +34,22 @@ function handleFileInput(event) {
 function handleSliderChange() {
     const slider = document.getElementById('mergeSlider');
     const sliderValue = document.getElementById('sliderValue');
-    sliderValue.textContent = slider.value;
+    
+    // Convert slider value (0-100) to actual seconds with non-linear scale
+    // 0-70: maps to 1-30 seconds (fine control for common range)
+    // 70-100: maps to 30-180 seconds (coarser control for higher values)
+    const sliderVal = parseInt(slider.value);
+    let actualSeconds;
+    
+    if (sliderVal <= 70) {
+        // Linear mapping from 0-70 to 1-30 seconds
+        actualSeconds = Math.round(1 + (sliderVal / 70) * 29);
+    } else {
+        // Linear mapping from 70-100 to 30-180 seconds
+        actualSeconds = Math.round(30 + ((sliderVal - 70) / 30) * 150);
+    }
+    
+    sliderValue.textContent = actualSeconds;
     handleInput();
 }
 
@@ -74,7 +93,7 @@ function updateDownloadLink() {
 function mergeSRT() {
     try {
         const input = document.getElementById('input').value;
-        const mergeDuration = parseInt(document.getElementById('mergeSlider').value);
+        const mergeDuration = getActualMergeDuration();
         
         if (!input.trim()) {
             document.getElementById('output').value = '';
@@ -193,9 +212,27 @@ function mergeGroup(group) {
 }
 
 function formatSRT(entries) {
-    return entries.map((entry, index) => {
-        return `${index + 1}\n${entry.startTime} --> ${entry.endTime}\n${entry.text}`;
-    }).join('\n\n');
+    const showTimestamps = document.getElementById('showTimestamps').checked;
+    
+    if (showTimestamps) {
+        return entries.map((entry, index) => {
+            return `${index + 1}\n${entry.startTime} --> ${entry.endTime}\n${entry.text}`;
+        }).join('\n\n');
+    } else {
+        return entries.map(entry => entry.text).join('\n\n');
+    }
+}
+
+function getActualMergeDuration() {
+    const sliderVal = parseInt(document.getElementById('mergeSlider').value);
+    
+    if (sliderVal <= 70) {
+        // Linear mapping from 0-70 to 1-30 seconds
+        return Math.round(1 + (sliderVal / 70) * 29);
+    } else {
+        // Linear mapping from 70-100 to 30-180 seconds
+        return Math.round(30 + ((sliderVal - 70) / 30) * 150);
+    }
 }
 
 function timeToMs(timeString) {
@@ -206,12 +243,13 @@ function timeToMs(timeString) {
 
 function updateSummary(originalCount, mergedCount, mergeDuration) {
     const reductionPercent = originalCount > 0 ? Math.round(((originalCount - mergedCount) / originalCount) * 100) : 0;
+    const actualMergeDuration = getActualMergeDuration();
     
     let summaryText = `
         <p><strong>Original entries:</strong> ${originalCount}<br>
         <strong>Merged entries:</strong> ${mergedCount}<br>
         <strong>Reduction:</strong> ${reductionPercent}% (${originalCount - mergedCount} entries merged)<br>
-        <strong>Merge duration:</strong> ${mergeDuration} seconds</p>`;
+        <strong>Merge duration:</strong> ${actualMergeDuration} seconds</p>`;
     
     document.getElementById('summary').innerHTML = summaryText;
 }
