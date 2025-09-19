@@ -11,6 +11,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('fileInput').addEventListener('change', handleFileInput);
     document.getElementById('breakOnPeriods').addEventListener('change', handleInput);
     document.getElementById('showTimestamps').addEventListener('change', handleInput);
+    document.getElementById('breakOnSentenceEnd').addEventListener('change', handleInput);
     
     // Initialize slider value display
     handleSliderChange();
@@ -197,8 +198,14 @@ function mergeGroup(group) {
     
     // Break on periods if checkbox is checked
     const breakOnPeriods = document.getElementById('breakOnPeriods').checked;
+    const breakOnSentenceEnd = document.getElementById('breakOnSentenceEnd').checked;
+    
     if (breakOnPeriods) {
         combinedText = combinedText.replace(/\. /g, '.\n');
+    }
+    
+    if (breakOnSentenceEnd) {
+        combinedText = combinedText.replace(/([.!?]) /g, '$1\n');
     }
 
     return {
