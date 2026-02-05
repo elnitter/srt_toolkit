@@ -167,8 +167,9 @@ function processSRT() {
             const lastLine = currentLines[currentLines.length - 1];
             const firstNextLine = nextLines[0];
             
-            // Check if the last line doesn't end with a period, colon, or any type of dash
-            if (!lastLine.endsWith('.') && !lastLine.endsWith(':') && 
+            // Check if the last line doesn't end with a period, colon, question mark, guillemets, or any type of dash
+            if (!lastLine.endsWith('.') && !lastLine.endsWith(':') && !lastLine.endsWith('?') && 
+                !lastLine.endsWith('«') && !lastLine.endsWith('»') &&
                 !/[-–—]$/.test(lastLine) && 
                 (firstNextLine[0] === firstNextLine[0].toLowerCase() || !isNaN(parseInt(firstNextLine[0])))) {
                 

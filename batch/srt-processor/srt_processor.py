@@ -184,9 +184,10 @@ def process_srt_content(content, split_lines=True, ignore_line_breaks=False):
         last_line = current_lines[-1]
         first_next_line = next_lines[0]
         
-        # Check if the last line doesn't end with a period, colon, or any type of dash
+        # Check if the last line doesn't end with a period, colon, question mark, guillemets, or any type of dash
         if (not last_line.endswith('.') and not last_line.endswith(':') and 
-            not re.search(r'[-–—]$', last_line) and 
+            not last_line.endswith('?') and not last_line.endswith('«') and 
+            not last_line.endswith('»') and not re.search(r'[-–—]$', last_line) and 
             (first_next_line[0].islower() or first_next_line[0].isdigit())):
             
             # Add dash to the end of the current subtitle if it doesn't already have one
