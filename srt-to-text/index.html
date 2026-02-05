@@ -32,6 +32,13 @@
             Example format: "[HH:MM:SS] &lt;Text&gt;" will output: "[00:00:00] This is the subtitle text"
         </div>
         
+        <label for="lineBreakHandling">Line Break Handling:</label>
+        <select id="lineBreakHandling">
+            <option value="remove">Remove all line breaks (join with space)</option>
+            <option value="keep">Keep all line breaks</option>
+            <option value="half">Keep half of line breaks</option>
+        </select>
+        
         <label for="output">Converted Text:</label>
         <textarea id="output" readonly></textarea>
         
