@@ -721,77 +721,76 @@ function updateReport(report) {
 }
 
 // ── Line splitter ─────────────────────────────────────────────────────────────
+//
+// Font: Lato 48px — matches Premiere Pro HD timeline at standard subtitle size.
+// Rule: split as evenly as possible by visual width. When two adjacent splits
+// are equally balanced, prefer the one where the second line is longer.
+// Threshold: ~900 px ≈ 35–36 average Lato characters; shorter text is left alone.
+
+const _SPLIT_FONT = '48px Lato, sans-serif';
 
 function splitTextIntoTwoLines(text) {
-    const words = text.split(' ');
-    const totalWidth = getTextWidth(text, '16px Arial');
+    const words = text.split(' ').filter(w => w.length > 0);
+    if (words.length <= 1) return text;
 
-    if (totalWidth <= 400) {
-        return text;
-    }
+    const totalWidth = getTextWidth(words.join(' '), _SPLIT_FONT);
+    if (totalWidth <= 900) return text;
 
-    let bestSplitIndex = 0;
-    let bestSplitDiff = Infinity;
-    const targetFirstLineWidth = totalWidth / 2;
+    let bestSplit = 1;
+    let bestScore = Infinity;
 
-    for (let i = 0; i < words.length - 1; i++) {
-        const firstLineWidth = getTextWidth(words.slice(0, i + 1).join(' '), '16px Arial');
-        const diff = Math.abs(firstLineWidth - targetFirstLineWidth);
-        if (diff < bestSplitDiff) {
-            bestSplitDiff = diff;
-            bestSplitIndex = i;
+    for (let i = 1; i < words.length; i++) {
+        const w1 = getTextWidth(words.slice(0, i).join(' '), _SPLIT_FONT);
+        const w2 = getTextWidth(words.slice(i).join(' '), _SPLIT_FONT);
+        // Primary: minimise visual imbalance.
+        // Tiebreaker (+0.5): prefer second line >= first line when balance is equal.
+        const score = Math.abs(w1 - w2) + (w1 > w2 ? 0.5 : 0);
+        if (score < bestScore) {
+            bestScore = score;
+            bestSplit = i;
         }
     }
 
-    const commaIndex = words.findIndex((word, index) =>
-        word.endsWith(',') && index > 0 && index < bestSplitIndex);
-    if (commaIndex !== -1 && getTextWidth(words.slice(0, commaIndex + 1).join(' '), '16px Arial') / totalWidth >= 0.4) {
-        bestSplitIndex = commaIndex;
-    }
+    return words.slice(0, bestSplit).join(' ') + '\n' + words.slice(bestSplit).join(' ');
+}
 
-    let firstLine = words.slice(0, bestSplitIndex + 1).join(' ');
-    let secondLine = words.slice(bestSplitIndex + 1).join(' ');
-
-    const firstLineWidth = getTextWidth(firstLine, '16px Arial');
-    const secondLineWidth = getTextWidth(secondLine, '16px Arial');
-    const widthDifference = Math.abs(firstLineWidth - secondLineWidth);
-    const significantDifferenceThreshold = Math.max(20, totalWidth * 0.01);
-    const longWordThreshold = getTextWidth('W', '16px Arial') * 10;
-
-    if (widthDifference > significantDifferenceThreshold && firstLineWidth > secondLineWidth) {
-        const splitWords = firstLine.split(' ');
-        const lastWord = splitWords[splitWords.length - 1];
-        if (getTextWidth(lastWord, '16px Arial') <= longWordThreshold) {
-            const newFirstLineWidth = getTextWidth(splitWords.slice(0, -1).join(' '), '16px Arial');
-            const newSecondLineWidth = getTextWidth(`${lastWord} ${secondLine}`, '16px Arial');
-            const newDifference = Math.abs(newFirstLineWidth - newSecondLineWidth);
-            if (newDifference < widthDifference) {
-                firstLine = splitWords.slice(0, -1).join(' ');
-                secondLine = `${lastWord} ${secondLine}`;
-            }
+// Run _testSplitLines() in the browser console to verify split behaviour.
+function _testSplitLines() {
+    const cases = [
+        // Short — should NOT split
+        'Yes.',
+        'Hello there.',
+        'Where are you going?',
+        "I'm not sure about that.",
+        'She told me to meet her there.',
+        // Long — should split, second line >= first
+        'She told me to meet her there tomorrow morning.',
+        "She said she'd come back but nobody believed her.",
+        'The negotiations have been ongoing for several weeks now.',
+        "I can't believe what just happened to her yesterday.",
+        'The quick brown fox jumps over the lazy dog.',
+        'We need to discuss this matter before making any important decisions.',
+        'In the beginning there was nothing and then suddenly everything changed.',
+        // Tricky: odd word counts, long words
+        'Congratulations on your outstanding achievement this year.',
+        'She was absolutely certain that nobody would ever find out what happened.',
+        'He walked into the room and immediately noticed something was wrong.',
+    ];
+    console.group('splitTextIntoTwoLines (48 px Lato)');
+    for (const text of cases) {
+        const result = splitTextIntoTwoLines(text);
+        const parts = result.split('\n');
+        if (parts.length === 2) {
+            const w1 = getTextWidth(parts[0], _SPLIT_FONT);
+            const w2 = getTextWidth(parts[1], _SPLIT_FONT);
+            const diff = Math.round(w1 - w2);
+            const flag = diff > 20 ? ' ⚠ first longer' : diff < -20 ? ' ← second longer' : '';
+            console.log(`SPLIT  "${parts[0]}" / "${parts[1]}"  [${Math.round(w1)} / ${Math.round(w2)} px, Δ${diff > 0 ? '+' : ''}${diff}]${flag}`);
+        } else {
+            console.log(`KEEP   "${text}"  [${Math.round(getTextWidth(text, _SPLIT_FONT))} px]`);
         }
     }
-
-    const commaBreakThreshold = Math.max(40, totalWidth * 0.2);
-    if (firstLine.endsWith(',') && Math.abs(getTextWidth(firstLine, '16px Arial') - getTextWidth(secondLine, '16px Arial')) > commaBreakThreshold) {
-        const allWords = text.split(' ');
-        let newSplitIndex = allWords.length - 1;
-        let newFirstLine = '';
-        let newSecondLine = '';
-        while (newSplitIndex > 0) {
-            newFirstLine = allWords.slice(0, newSplitIndex).join(' ');
-            newSecondLine = allWords.slice(newSplitIndex).join(' ');
-            if (getTextWidth(newFirstLine, '16px Arial') <= getTextWidth(newSecondLine, '16px Arial')) break;
-            newSplitIndex--;
-        }
-        if (Math.abs(getTextWidth(newFirstLine, '16px Arial') - getTextWidth(newSecondLine, '16px Arial')) <
-            Math.abs(getTextWidth(firstLine, '16px Arial') - getTextWidth(secondLine, '16px Arial'))) {
-            firstLine = newFirstLine;
-            secondLine = newSecondLine;
-        }
-    }
-
-    return `${firstLine}\n${secondLine}`;
+    console.groupEnd();
 }
 
 // ── Summary ───────────────────────────────────────────────────────────────────
