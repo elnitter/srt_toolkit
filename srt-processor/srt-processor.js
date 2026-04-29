@@ -1,205 +1,495 @@
-window.onerror = function(message, source, lineno, colno, error) {
-    document.getElementById('error').textContent = `Error: ${message} at line ${lineno}:${colno}`;
-    console.error('Error details:', error);
-    return true;
-};
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('input').addEventListener('input', handleInput);
+    document.getElementById('fileName').addEventListener('input', updateDownloadFilename);
+    document.getElementById('splitLines').addEventListener('change', handleInput);
+    document.getElementById('ignoreLineBreaks').addEventListener('change', handleInput);
 
-document.getElementById('input').addEventListener('input', handleInput);
-document.getElementById('fileName').addEventListener('input', updateDownloadLink);
-document.getElementById('splitLines').addEventListener('change', handleInput);
-document.getElementById('ignoreLineBreaks').addEventListener('change', handleInput);
+    // File chooser
+    document.getElementById('fileInput').addEventListener('change', e => {
+        const file = e.target.files[0];
+        if (file) loadFile(file);
+        e.target.value = ''; // allow re-selecting same file
+    });
+
+    // Drag & drop on the input textarea
+    const inputTA = document.getElementById('input');
+    inputTA.addEventListener('dragover', e => {
+        e.preventDefault();
+        inputTA.classList.add('drag-over');
+    });
+    inputTA.addEventListener('dragleave', () => inputTA.classList.remove('drag-over'));
+    inputTA.addEventListener('drop', e => {
+        e.preventDefault();
+        inputTA.classList.remove('drag-over');
+        const file = e.dataTransfer.files[0];
+        if (file) loadFile(file);
+    });
+
+    // Report panel interactions
+    document.getElementById('reportContent').addEventListener('click', e => {
+        const entryLink = e.target.closest('.entry-link');
+        if (entryLink) {
+            scrollTextareaToEntry('input', entryLink.dataset.entry);
+            scrollTextareaToEntry('output', entryLink.dataset.entry);
+            return;
+        }
+
+        const checkSectionBtn = e.target.closest('.check-section-btn');
+        if (checkSectionBtn) {
+            e.preventDefault();
+            const sKey = checkSectionBtn.dataset.sectionKey;
+            _reportState.checkedSections.add(sKey);
+            [..._reportState.checkedItems].filter(k => k.startsWith(`${sKey}:`))
+                .forEach(k => _reportState.checkedItems.delete(k));
+            _reportState.openSections.add('__checked__');
+            if (_lastReport) updateReport(_lastReport);
+            return;
+        }
+
+        const checkItemBtn = e.target.closest('.check-item-btn');
+        if (checkItemBtn) {
+            _reportState.checkedItems.add(checkItemBtn.dataset.itemKey);
+            _reportState.openSections.add('__checked__');
+            if (_lastReport) updateReport(_lastReport);
+            return;
+        }
+
+        const uncheckSectionBtn = e.target.closest('.uncheck-section-btn');
+        if (uncheckSectionBtn) {
+            e.preventDefault();
+            _reportState.checkedSections.delete(uncheckSectionBtn.dataset.sectionKey);
+            if (_lastReport) updateReport(_lastReport);
+            return;
+        }
+
+        const uncheckItemBtn = e.target.closest('.uncheck-item-btn');
+        if (uncheckItemBtn) {
+            _reportState.checkedItems.delete(uncheckItemBtn.dataset.itemKey);
+            if (_lastReport) updateReport(_lastReport);
+            return;
+        }
+
+        const clearCheckedBtn = e.target.closest('.clear-checked-btn');
+        if (clearCheckedBtn) {
+            e.preventDefault();
+            _reportState.checkedSections.clear();
+            _reportState.checkedItems.clear();
+            if (_lastReport) updateReport(_lastReport);
+            return;
+        }
+    });
+});
+
+const setBlobUrl = makeBlobUrlSetter();
+
+// ── Report state (session-persistent across re-renders) ───────────────────────
+
+const _reportState = {
+    openSections: new Set(),
+    checkedSections: new Set(),
+    checkedItems: new Set(),
+};
+let _lastReport = null;
+
+// ── File loading ─────────────────────────────────────────────────────────────
+
+function loadFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+        document.getElementById('input').value = e.target.result;
+        handleInput();
+    };
+    reader.readAsText(file, 'UTF-8');
+}
+
+// ── Input handling ────────────────────────────────────────────────────────────
 
 function handleInput() {
     processSRT();
     updateFileName();
 }
 
-// Add this function at the beginning of the script
-function getTextWidth(text, font) {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    context.font = font;
-    return context.measureText(text).width;
-}
-
 function updateFileName() {
-    const input = document.getElementById('input').value;
     const fileNameInput = document.getElementById('fileName');
-    const suggestedFileName = getSuggestedFileName(input);
-    fileNameInput.value = suggestedFileName;
-    updateDownloadLink();
+    fileNameInput.value = getSuggestedFileName(document.getElementById('input').value);
+    updateDownloadFilename();
 }
 
 function getSuggestedFileName(input) {
-    const firstEntry = input.split('\n\n')[0];
-    const textLine = firstEntry.split('\n')[2];
-    let fileName = textLine ? textLine.trim() : 'output';
-    
-    fileName = fileName.substring(0, 50);  // Limit to 50 characters
-    fileName = fileName.replace(/[<>:"/\\|?*]/g, '_');
-    
-    return fileName || 'output';
+    const lines = input.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    let textLine = '';
+    for (let i = 0; i < lines.length; i++) {
+        if (/-->/.test(lines[i]) && i + 1 < lines.length) {
+            textLine = lines[i + 1].trim();
+            break;
+        }
+    }
+    const fileName = textLine || 'output';
+    return (fileName.substring(0, 50).replace(/[<>:"/\\|?*]/g, '_')) || 'output';
 }
 
-function updateDownloadLink(content) {
-    if (!content) {
-        console.error('No content provided for download');
-        return;
-    }
-
+function updateDownloadFilename() {
     const downloadLink = document.getElementById('download');
-    const fileNameInput = document.getElementById('fileName');
-    let fileName = fileNameInput.value.trim() || 'output';
-    
-    // Ensure the fileName is not empty and remove any file extension if present
-    fileName = fileName.replace(/\.[^/.]+$/, "");
-    if (fileName === '') {
-        fileName = 'output';
+    let fileName = document.getElementById('fileName').value.trim() || 'output';
+    fileName = fileName.replace(/\.[^/.]+$/, '').replace(/[<>:"/\\|?*]/g, '_') || 'output';
+    downloadLink.download = `${fileName}.srt`;
+}
+
+// ── Scroll textarea to entry ─────────────────────────────────────────────────
+
+function scrollTextareaToEntry(textareaId, entryId) {
+    const textarea = document.getElementById(textareaId);
+    if (!textarea) return;
+    const text = textarea.value;
+    if (!text) return;
+
+    const lines = text.split('\n');
+    let charOffset = 0;
+    let entryStartChar = -1;
+    let entryEndChar = -1;
+
+    for (let i = 0; i < lines.length; i++) {
+        if (lines[i].trim() === String(entryId)) {
+            if (i + 1 < lines.length && /-->/.test(lines[i + 1])) {
+                entryStartChar = charOffset;
+                let j = i;
+                while (j < lines.length && (j === i || lines[j].trim() !== '')) j++;
+                entryEndChar = charOffset;
+                for (let k = i; k < j; k++) entryEndChar += lines[k].length + 1;
+                entryEndChar = Math.max(entryStartChar, entryEndChar - 1);
+                break;
+            }
+        }
+        charOffset += lines[i].length + 1;
     }
-    
-    // Replace invalid filename characters
-    const safeFileName = fileName.replace(/[<>:"/\\|?*]/g, '_');
-    
-    const blob = new Blob([content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    
-    downloadLink.href = url;
-    downloadLink.download = `${safeFileName}.srt`;
-    downloadLink.style.display = 'inline-block';
 
-    console.log('File name set to:', `${safeFileName}.srt`); // Debug log
+    if (entryStartChar === -1) return;
+
+    textarea.setSelectionRange(entryStartChar, entryEndChar);
+    const style = window.getComputedStyle(textarea);
+    const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.65;
+    const linesBefore = text.substring(0, entryStartChar).split('\n').length - 1;
+    textarea.scrollTop = Math.max(0, linesBefore * lineHeight - textarea.clientHeight / 3);
 }
 
-// Add this new function to update the download link when the file name changes
-function updateFileNameAndLink() {
-    const fileNameInput = document.getElementById('fileName');
-    const content = document.getElementById('output').value;
-    updateDownloadLink(content);
-}
+// ── Timecode helpers ─────────────────────────────────────────────────────────
 
-// Function to convert SRT time format to milliseconds
-function timeToMs(timeString) {
-    const [time, ms] = timeString.split(',');
-    const [hours, minutes, seconds] = time.split(':').map(Number);
-    return (hours * 3600 + minutes * 60 + seconds) * 1000 + Number(ms || 0);
-}
-
-// Function to convert milliseconds back to SRT time format
-function msToTime(ms) {
-    const hours = Math.floor(ms / 3600000);
-    const minutes = Math.floor((ms % 3600000) / 60000);
-    const seconds = Math.floor((ms % 60000) / 1000);
-    const milliseconds = ms % 1000;
-    
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')},${milliseconds.toString().padStart(3, '0')}`;
-}
-
-// Function to parse timecode and extract start/end times
 function parseTimecode(timecode) {
-    const [startTime, endTime] = timecode.split(' --> ');
+    // Accept both ',' and '.' as ms separator
+    const normalized = timecode.replace(/(\d{2}:\d{2}:\d{2})\.(\d{1,3})/g, '$1,$2');
+    const parts = normalized.split(' --> ');
+    if (parts.length !== 2) return null;
+    const [s, e] = parts;
     return {
-        start: startTime.trim(),
-        end: endTime.trim(),
-        startMs: timeToMs(startTime.trim()),
-        endMs: timeToMs(endTime.trim())
+        start: s.trim(),
+        end: e.trim(),
+        startMs: timeToMs(s.trim()),
+        endMs: timeToMs(e.trim()),
     };
 }
 
-// Function to ensure gaps between subtitles
-function ensureGapsBetweenSubtitles(entries) {
-    const gapMs = 80; // 80ms gap
-    
+// ── Robust SRT parser ────────────────────────────────────────────────────────
+
+function parseSRTEntries(raw) {
+    const text = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const lines = text.split('\n');
+    const entries = [];
+    let i = 0;
+    let renumbered = 0;
+    let seq = 1;
+
+    while (i < lines.length) {
+        while (i < lines.length && lines[i].trim() === '') i++;
+        if (i >= lines.length) break;
+
+        if (!/^\d+\s*$/.test(lines[i])) { i++; continue; }
+        const parsedId = parseInt(lines[i].trim(), 10);
+        i++;
+
+        if (i >= lines.length || !/-->/.test(lines[i])) continue;
+        const timecode = lines[i].trim();
+        i++;
+
+        const textLines = [];
+        while (i < lines.length) {
+            if (lines[i].trim() === '') break;
+            if (/^\d+\s*$/.test(lines[i]) && i + 1 < lines.length && /-->/.test(lines[i + 1])) break;
+            textLines.push(lines[i]);
+            i++;
+        }
+
+        if (parsedId !== seq) renumbered++;
+        entries.push({ id: String(seq), timecode, text: textLines.join('\n') });
+        seq++;
+    }
+
+    return { entries, renumbered };
+}
+
+// ── Text cleaning ────────────────────────────────────────────────────────────
+
+function cleanTextEntry(text) {
+    let changed = false;
+    const cleaned = text.split('\n').map(line => {
+        const c = line
+            .replace(/\u00A0/g, ' ')
+            .replace(/[\u200B\u200C\u200D\uFEFF]/g, '')
+            .replace(/ {2,}/g, ' ')
+            .trim();
+        if (c !== line) changed = true;
+        return c;
+    }).join('\n');
+    return { text: cleaned, changed };
+}
+
+function describeWhitespaceIssues(original) {
+    const issues = new Set();
+    for (const line of original.split('\n')) {
+        if (/^ /.test(line)) issues.add('leading space');
+        if (/ $/.test(line)) issues.add('trailing space');
+        if (/ {2,}/.test(line)) issues.add('double space');
+        if (/\u00A0/.test(line)) issues.add('non-breaking space');
+        if (/[\u200B\u200C\u200D]/.test(line)) issues.add('zero-width char');
+    }
+    return [...issues];
+}
+
+function firstChangedPair(before, after) {
+    const bl = before.split('\n');
+    const al = after.split('\n');
+    for (let i = 0; i < bl.length; i++) {
+        if (bl[i] !== (al[i] || '')) return { before: bl[i], after: al[i] || '' };
+    }
+    return { before: bl[0], after: al[0] || '' };
+}
+
+// ── Apostrophe detection ─────────────────────────────────────────────────────
+
+const MISSING_APOSTROPHE_WORDS = [
+    'dont', 'cant', 'wont', 'didnt', 'doesnt', 'isnt', 'wasnt', 'werent',
+    'couldnt', 'wouldnt', 'shouldnt', 'hadnt', 'hasnt', 'havent',
+    'youre', 'youve', 'youll', 'youd',
+    'theyre', 'theyve', 'theyll', 'theyd',
+    'weve', 'thats', 'whats', 'whos',
+];
+
+function checkMissingApostrophes(text) {
+    return MISSING_APOSTROPHE_WORDS.filter(w =>
+        new RegExp(`\\b${w}\\b`, 'i').test(text)
+    );
+}
+
+// ── Continuation helpers ─────────────────────────────────────────────────────
+
+function endsWithSentencePunct(line) {
+    const t = line.trim();
+    return /[.?!:»«]$/.test(t) || /[-–—]$/.test(t);
+}
+
+function endsWithContinuationPunct(line) {
+    const t = line.trim();
+    return /,$/.test(t) || /…$/.test(t) || /\.\.\.$/.test(t);
+}
+
+// ── Gap enforcement ──────────────────────────────────────────────────────────
+
+function ensureGapsBetweenSubtitles(entries, report) {
+    const gapMs = 80;
     for (let i = 0; i < entries.length - 1; i++) {
-        const currentEntry = entries[i];
-        const nextEntry = entries[i + 1];
-        
-        const currentTiming = parseTimecode(currentEntry.timecode);
-        const nextTiming = parseTimecode(nextEntry.timecode);
-        
-        // If current subtitle ends too close to or after the next one starts
-        if (currentTiming.endMs >= nextTiming.startMs - gapMs) {
-            // Adjust current subtitle's end time to be 80ms before next subtitle starts
-            const newEndMs = nextTiming.startMs - gapMs;
-            
-            // Make sure we don't make the subtitle too short (minimum 200ms duration)
-            const minEndMs = currentTiming.startMs + 200;
-            const adjustedEndMs = Math.max(newEndMs, minEndMs);
-            
-            currentEntry.timecode = `${currentTiming.start} --> ${msToTime(adjustedEndMs)}`;
+        const cur = entries[i];
+        const nxt = entries[i + 1];
+        const curT = parseTimecode(cur.timecode);
+        const nxtT = parseTimecode(nxt.timecode);
+        if (!curT || !nxtT) continue;
+
+        if (curT.endMs > nxtT.startMs - gapMs) {
+            const newEndMs = Math.max(nxtT.startMs - gapMs, curT.startMs + 200);
+            if (newEndMs !== curT.endMs) {
+                report.timingGapsFixed.push({ id: cur.id, oldEnd: curT.end, newEnd: msToTime(newEndMs) });
+                cur.timecode = `${curT.start} --> ${msToTime(newEndMs)}`;
+            }
         }
     }
-    
     return entries;
 }
+
+// ── Main processor ───────────────────────────────────────────────────────────
 
 function processSRT() {
     try {
         const input = document.getElementById('input').value;
         const splitLines = document.getElementById('splitLines').checked;
         const ignoreLineBreaks = document.getElementById('ignoreLineBreaks').checked;
-        const entries = input.trim().split('\n\n');
-        let processedEntries = [];
 
-        entries.forEach((entry, index) => {
-            const [id, timecode, ...textLines] = entry.split('\n');
-            let text = textLines.join('\n').trim();
+        if (!input.trim()) {
+            document.getElementById('output').value = '';
+            document.getElementById('summary').innerHTML = '';
+            document.getElementById('download').style.display = 'none';
+            document.getElementById('reportMeta').textContent = 'Paste an SRT file to see the report.';
+            document.getElementById('reportContent').innerHTML = '<p class="report-placeholder">No content yet.</p>';
+            return;
+        }
 
-            if (splitLines) {
-                if (ignoreLineBreaks || !text.includes('\n')) {
-                    text = splitTextIntoTwoLines(text.replace(/\n/g, ' ').trim());
+        const report = {
+            timingGapsFixed:   [],  // { id, oldEnd, newEnd }
+            whitespaceCleaned: [],  // { id, issues: string[], sampleAfter: string }
+            renumbered:        0,
+            emptyRemoved:      0,
+            shortDuration:     [],  // { id, ms, text: string }
+            voPrefix:          [],  // { id, text: string }
+            duplicates:        [],  // { id, duplicateOf, text: string }
+            periodAdded:       [],  // { id, nextId, lineFixed: string, startText: string }
+            commaContinuations:[],  // { id, nextId, endLine: string, startLine: string }
+            missingApostrophes:[],  // { id, words: string[], context: string }
+            longLines:         [],  // { id, len: number, line: string }
+        };
+
+        // PHASE 1: Parse
+        const { entries: raw, renumbered } = parseSRTEntries(input);
+        report.renumbered = renumbered;
+
+        // PHASE 2: Remove empties + renumber
+        const nonEmpty = raw.filter(e => e.text.trim() !== '');
+        report.emptyRemoved = raw.length - nonEmpty.length;
+        nonEmpty.forEach((e, i) => { e.id = String(i + 1); });
+
+        // PHASE 3: Clean + inspect (with final IDs)
+        const processedEntries = [];
+        for (const entry of nonEmpty) {
+            const originalText = entry.text;
+            const { text: cleaned, changed } = cleanTextEntry(entry.text);
+            entry.text = cleaned;
+            if (changed) {
+                const pair = firstChangedPair(originalText, cleaned);
+                report.whitespaceCleaned.push({
+                    id: entry.id,
+                    issues: describeWhitespaceIssues(originalText),
+                    sampleAfter: pair.after,
+                });
+            }
+
+            if (/^VO:/i.test(entry.text.trim())) {
+                report.voPrefix.push({ id: entry.id, text: entry.text.split('\n')[0].trim() });
+            }
+
+            const timing = parseTimecode(entry.timecode);
+            if (timing) {
+                const dur = timing.endMs - timing.startMs;
+                if (dur < 500) {
+                    report.shortDuration.push({
+                        id: entry.id, ms: dur,
+                        text: entry.text.replace(/\n/g, ' ').trim(),
+                    });
                 }
             }
 
-            processedEntries.push({ id, timecode, text });
-        });
+            const missingApos = checkMissingApostrophes(entry.text);
+            if (missingApos.length > 0) {
+                report.missingApostrophes.push({
+                    id: entry.id,
+                    words: missingApos,
+                    context: entry.text.replace(/\n/g, ' ').trim(),
+                });
+            }
 
-        // Always ensure gaps between subtitles
-        processedEntries = ensureGapsBetweenSubtitles(processedEntries);
+            processedEntries.push(entry);
+        }
 
-        // Add dashes to connect related subtitles
-        for (let i = 0; i < processedEntries.length - 1; i++) {
-            const currentEntry = processedEntries[i];
-            const nextEntry = processedEntries[i + 1];
-            
-            const currentLines = currentEntry.text.split('\n');
-            const nextLines = nextEntry.text.split('\n');
-            
-            const lastLine = currentLines[currentLines.length - 1];
-            const firstNextLine = nextLines[0];
-            
-            // Check if the last line doesn't end with a period, colon, question mark, guillemets, or any type of dash
-            if (!lastLine.endsWith('.') && !lastLine.endsWith(':') && !lastLine.endsWith('?') && 
-                !lastLine.endsWith('«') && !lastLine.endsWith('»') &&
-                !/[-–—]$/.test(lastLine) && 
-                (firstNextLine[0] === firstNextLine[0].toLowerCase() || !isNaN(parseInt(firstNextLine[0])))) {
-                
-                // Add dash to the end of the current subtitle if it doesn't already have one
-                if (!/-$/.test(lastLine.trim())) {
-                    currentLines[currentLines.length - 1] += ' –';
+        // PHASE 4: Line splitting
+        for (const entry of processedEntries) {
+            if (splitLines) {
+                if (ignoreLineBreaks || !entry.text.includes('\n')) {
+                    entry.text = splitTextIntoTwoLines(entry.text.replace(/\n/g, ' ').trim());
                 }
-                
-                // Add dash to the beginning of the next subtitle if it doesn't already have one
-                if (!/^[-–—]/.test(firstNextLine.trim())) {
-                    nextLines[0] = '– ' + nextLines[0].trim();
-                }
-                
-                currentEntry.text = currentLines.join('\n');
-                nextEntry.text = nextLines.join('\n');
             }
         }
 
-        let outputText = processedEntries.map(entry => 
-            `${entry.id}\n${entry.timecode}\n${entry.text}`
-        ).join('\n\n');
+        // PHASE 5: Long lines (after splitting)
+        for (const entry of processedEntries) {
+            let maxLen = 0;
+            let longestLine = '';
+            for (const l of entry.text.split('\n')) {
+                if (l.trim().length > maxLen) {
+                    maxLen = l.trim().length;
+                    longestLine = l.trim();
+                }
+            }
+            if (maxLen > 60) {
+                report.longLines.push({ id: entry.id, len: maxLen, line: longestLine });
+            }
+        }
+
+        // PHASE 6: Timing gaps
+        ensureGapsBetweenSubtitles(processedEntries, report);
+
+        // PHASE 7: Duplicates + continuation dashes
+        for (let i = 0; i < processedEntries.length - 1; i++) {
+            const cur = processedEntries[i];
+            const nxt = processedEntries[i + 1];
+
+            // Duplicate check
+            const curFlat = cur.text.replace(/\n/g, ' ').trim();
+            const nxtFlat = nxt.text.replace(/\n/g, ' ').trim();
+            if (curFlat === nxtFlat) {
+                report.duplicates.push({ id: nxt.id, duplicateOf: cur.id, text: curFlat });
+            }
+
+            // Continuation dashes
+            const curLines = cur.text.split('\n');
+            const nxtLines = nxt.text.split('\n');
+            const lastLine = curLines[curLines.length - 1];
+            const firstNxtLine = nxtLines[0];
+
+            if (/[-–—]$/.test(lastLine.trim())) continue; // already dashed
+
+            const isSentenceEnd = endsWithSentencePunct(lastLine);
+            const isCommaCont = endsWithContinuationPunct(lastLine);
+            const fc = firstNxtLine.trim()[0] || '';
+            const startsLower = fc !== '' && fc === fc.toLowerCase() && isNaN(parseInt(fc));
+            const startsDigit = !isNaN(parseInt(fc));
+            const startsCap = /^[A-Z]/.test(firstNxtLine.trim());
+
+            if (isCommaCont) {
+                if (!/[-–—]$/.test(lastLine.trim())) curLines[curLines.length - 1] += ' –';
+                if (!/^[-–—]/.test(firstNxtLine.trim())) nxtLines[0] = '– ' + nxtLines[0].trim();
+                cur.text = curLines.join('\n');
+                nxt.text = nxtLines.join('\n');
+                report.commaContinuations.push({
+                    id: cur.id, nextId: nxt.id,
+                    endLine: curLines[curLines.length - 1],
+                    startLine: nxtLines[0],
+                });
+            } else if (!isSentenceEnd && (startsLower || startsDigit)) {
+                if (!/[-–—]$/.test(lastLine.trim())) curLines[curLines.length - 1] += ' –';
+                if (!/^[-–—]/.test(firstNxtLine.trim())) nxtLines[0] = '– ' + nxtLines[0].trim();
+                cur.text = curLines.join('\n');
+                nxt.text = nxtLines.join('\n');
+            } else if (!isSentenceEnd && startsCap) {
+                // No sentence end + capital start → add period, flag for review
+                curLines[curLines.length - 1] = curLines[curLines.length - 1].trimEnd() + '.';
+                cur.text = curLines.join('\n');
+                report.periodAdded.push({
+                    id: cur.id, nextId: nxt.id,
+                    lineFixed: curLines[curLines.length - 1].trim(),
+                    startText: firstNxtLine.trim(),
+                });
+            }
+        }
+
+        // PHASE 8: Output
+        const outputText = processedEntries
+            .map(e => `${e.id}\n${e.timecode}\n${e.text}`)
+            .join('\n\n');
 
         document.getElementById('output').value = outputText;
         document.getElementById('error').textContent = '';
-
-        // Update summary
         updateSummary(processedEntries);
+        updateReport(report);
 
-        // Update download link with processed content
-        updateDownloadLink(outputText);
+        const downloadLink = document.getElementById('download');
+        setBlobUrl(downloadLink, outputText);
+        downloadLink.style.display = outputText ? 'inline-block' : 'none';
+        updateDownloadFilename();
 
     } catch (error) {
         console.error('Error in processSRT:', error);
@@ -207,84 +497,295 @@ function processSRT() {
     }
 }
 
+// ── Report rendering ─────────────────────────────────────────────────────────
+
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+function entryBtn(id) {
+    return `<button class="entry-link" data-entry="${id}">#${id}</button>`;
+}
+
+function snippet(text, max = 68) {
+    const t = text.length > max ? text.substring(0, max) + '…' : text;
+    return `<code class="report-code">${escapeHtml(t)}</code>`;
+}
+
+function buildSectionData(report) {
+    const S = [];
+
+    if (report.timingGapsFixed.length > 0) S.push({
+        key: 'timingGaps', warn: false,
+        title: `Timing gaps enforced (${report.timingGapsFixed.length})`,
+        metaCount: report.timingGapsFixed.length,
+        items: report.timingGapsFixed.map(g => ({
+            key: g.id,
+            html: `${entryBtn(g.id)} end adjusted: ${escapeHtml(g.oldEnd)} → ${escapeHtml(g.newEnd)}`,
+        })),
+    });
+
+    if (report.whitespaceCleaned.length > 0) S.push({
+        key: 'whitespace', warn: false,
+        title: `Whitespace cleaned (${report.whitespaceCleaned.length})`,
+        metaCount: report.whitespaceCleaned.length,
+        items: report.whitespaceCleaned.map(w => ({
+            key: w.id,
+            html: `${entryBtn(w.id)} ${escapeHtml(w.issues.length ? w.issues.join(', ') : 'whitespace')}${snippet(w.sampleAfter)}`,
+        })),
+    });
+
+    if (report.renumbered > 0) S.push({
+        key: 'renumbered', warn: false,
+        title: `Entries renumbered (${report.renumbered})`,
+        metaCount: report.renumbered,
+        items: [{ key: '0', html: `${report.renumbered} entries had out-of-sequence IDs — renumbered` }],
+    });
+
+    if (report.emptyRemoved > 0) S.push({
+        key: 'emptyRemoved', warn: false,
+        title: `Empty entries removed (${report.emptyRemoved})`,
+        metaCount: report.emptyRemoved,
+        items: [{ key: '0', html: `${report.emptyRemoved} entries with no text were removed` }],
+    });
+
+    if (report.commaContinuations.length > 0) S.push({
+        key: 'commaCont', warn: false,
+        title: `Comma/ellipsis continuations dashed (${report.commaContinuations.length})`,
+        metaCount: report.commaContinuations.length,
+        items: report.commaContinuations.map(c => ({
+            key: c.id,
+            html: `${entryBtn(c.id)} → ${entryBtn(c.nextId)} comma/ellipsis continuation${snippet(c.endLine)}${snippet(c.startLine)}`,
+        })),
+    });
+
+    if (report.shortDuration.length > 0) S.push({
+        key: 'shortDuration', warn: true,
+        title: `Very short entries under 500ms (${report.shortDuration.length})`,
+        metaCount: report.shortDuration.length,
+        items: report.shortDuration.map(s => ({
+            key: s.id,
+            html: `${entryBtn(s.id)} ${s.ms}ms${snippet(s.text)}`,
+        })),
+    });
+
+    if (report.voPrefix.length > 0) S.push({
+        key: 'voPrefix', warn: true,
+        title: `VO: prefix detected (${report.voPrefix.length})`,
+        metaCount: report.voPrefix.length,
+        items: report.voPrefix.map(v => ({
+            key: v.id,
+            html: `${entryBtn(v.id)}${snippet(v.text)}`,
+        })),
+    });
+
+    if (report.duplicates.length > 0) S.push({
+        key: 'duplicates', warn: true,
+        title: `Duplicate entries (${report.duplicates.length})`,
+        metaCount: report.duplicates.length,
+        items: report.duplicates.map(d => ({
+            key: d.id,
+            html: `${entryBtn(d.id)} = duplicate of ${entryBtn(d.duplicateOf)}${snippet(d.text)}`,
+        })),
+    });
+
+    if (report.periodAdded.length > 0) S.push({
+        key: 'periodAdded', warn: true,
+        title: `Period added — verify (${report.periodAdded.length})`,
+        metaCount: report.periodAdded.length,
+        items: report.periodAdded.map(p => ({
+            key: p.id,
+            html: `${entryBtn(p.id)} → ${entryBtn(p.nextId)} period added — please verify${snippet(p.lineFixed)}${snippet(p.startText)}`,
+        })),
+    });
+
+    if (report.missingApostrophes.length > 0) S.push({
+        key: 'missingApos', warn: true,
+        title: `Possible missing apostrophes (${report.missingApostrophes.length})`,
+        metaCount: report.missingApostrophes.length,
+        items: report.missingApostrophes.map(m => ({
+            key: m.id,
+            html: `${entryBtn(m.id)} <em>${escapeHtml(m.words.join(', '))}</em>${snippet(m.context)}`,
+        })),
+    });
+
+    if (report.longLines.length > 0) S.push({
+        key: 'longLines', warn: true,
+        title: `Lines over 60 characters (${report.longLines.length})`,
+        metaCount: report.longLines.length,
+        items: report.longLines.map(l => ({
+            key: l.id,
+            html: `${entryBtn(l.id)} ${l.len} chars${snippet(l.line)}`,
+        })),
+    });
+
+    return S;
+}
+
+function renderSectionHtml(section) {
+    const sKey = section.key;
+    const isOpen = _reportState.openSections.has(sKey);
+    const warnCls = section.warn ? ' report-warn' : '';
+    const visibleItems = section.items.filter(item =>
+        !_reportState.checkedItems.has(`${sKey}:${item.key}`)
+    );
+    if (visibleItems.length === 0) return '';
+    const itemsHtml = visibleItems.map(item => {
+        const iKey = escapeHtml(`${sKey}:${item.key}`);
+        return `<li><button class="check-item-btn" data-item-key="${iKey}" title="Check off">✓</button><span class="item-body">${item.html}</span></li>`;
+    }).join('');
+    return `<details class="report-section${warnCls}" data-section-key="${escapeHtml(sKey)}"${isOpen ? ' open' : ''}><summary><span class="summary-label">${escapeHtml(section.title)}</span><button class="check-section-btn" data-section-key="${escapeHtml(sKey)}" title="Check off section">✓</button></summary><div class="report-section-body"><ul>${itemsHtml}</ul></div></details>`;
+}
+
+function renderCheckedZoneHtml(allSections) {
+    const groups = [];
+    for (const section of allSections) {
+        const sKey = section.key;
+        if (_reportState.checkedSections.has(sKey)) {
+            groups.push({ section, items: section.items, fullSection: true });
+        } else {
+            const items = section.items.filter(item =>
+                _reportState.checkedItems.has(`${sKey}:${item.key}`)
+            );
+            if (items.length > 0) groups.push({ section, items, fullSection: false });
+        }
+    }
+    if (groups.length === 0) return '';
+
+    const total = groups.reduce((s, g) => s + g.items.length, 0);
+    const isOpen = _reportState.openSections.has('__checked__');
+
+    const innerHtml = groups.map(({ section, items, fullSection }) => {
+        const sKey = section.key;
+        const itemsHtml = items.map(item => {
+            const iKey = escapeHtml(`${sKey}:${item.key}`);
+            return `<li class="checked-item"><button class="uncheck-item-btn" data-item-key="${iKey}" title="Restore">↩</button><span class="item-body">${item.html}</span></li>`;
+        }).join('');
+        const restoreBtn = fullSection
+            ? `<button class="uncheck-section-btn" data-section-key="${escapeHtml(sKey)}" title="Restore section">↩</button>`
+            : '';
+        return `<div class="checked-group"><div class="checked-group-title"><span>${escapeHtml(section.title)}</span>${restoreBtn}</div><ul>${itemsHtml}</ul></div>`;
+    }).join('');
+
+    return `<details class="report-section report-checked-zone" data-section-key="__checked__"${isOpen ? ' open' : ''}><summary><span class="summary-label">Checked (${total})</span><button class="clear-checked-btn" title="Clear all checked">Clear all</button></summary><div class="report-section-body">${innerHtml}</div></details>`;
+}
+
+function updateReport(report) {
+    _lastReport = report;
+    const contentEl = document.getElementById('reportContent');
+    const metaEl = document.getElementById('reportMeta');
+
+    // Capture open/closed state before replacing DOM
+    contentEl.querySelectorAll('details[data-section-key]').forEach(d => {
+        if (d.open) _reportState.openSections.add(d.dataset.sectionKey);
+        else _reportState.openSections.delete(d.dataset.sectionKey);
+    });
+
+    const allSections = buildSectionData(report);
+
+    let mainHtml = '';
+    for (const section of allSections) {
+        if (!_reportState.checkedSections.has(section.key)) {
+            mainHtml += renderSectionHtml(section);
+        }
+    }
+    const checkedHtml = renderCheckedZoneHtml(allSections);
+
+    if (!mainHtml && !checkedHtml) {
+        contentEl.innerHTML = '<p class="report-placeholder" style="padding:14px 16px">No issues found.</p>';
+        metaEl.textContent = 'No issues found.';
+        return;
+    }
+
+    contentEl.innerHTML = mainHtml + checkedHtml;
+
+    let fixCount = 0, warnCount = 0;
+    for (const section of allSections) {
+        if (_reportState.checkedSections.has(section.key)) continue;
+        const n = section.items.filter(item =>
+            !_reportState.checkedItems.has(`${section.key}:${item.key}`)
+        ).length;
+        if (n === 0) continue;
+        const count = section.items.length === 1 ? section.metaCount : n;
+        if (section.warn) warnCount += count;
+        else fixCount += count;
+    }
+
+    const parts = [];
+    if (fixCount > 0) parts.push(`${fixCount} fix${fixCount !== 1 ? 'es' : ''}`);
+    if (warnCount > 0) parts.push(`${warnCount} warning${warnCount !== 1 ? 's' : ''}`);
+    metaEl.textContent = parts.join(', ') || (checkedHtml ? 'All checked.' : 'No issues found.');
+}
+
+// ── Line splitter ─────────────────────────────────────────────────────────────
+
 function splitTextIntoTwoLines(text) {
     const words = text.split(' ');
-    const totalWidth = getTextWidth(text, '16px Arial');  // Adjust font size as needed
+    const totalWidth = getTextWidth(text, '16px Arial');
 
-    // If the text is short (e.g., less than 400 pixels wide), keep it on one line
     if (totalWidth <= 400) {
         return text;
     }
 
-    // Function to calculate width
-    const widthCount = (text) => getTextWidth(text, '16px Arial');
-
-    // Find the most balanced split point
     let bestSplitIndex = 0;
     let bestSplitDiff = Infinity;
     const targetFirstLineWidth = totalWidth / 2;
 
     for (let i = 0; i < words.length - 1; i++) {
-        const firstLineWidth = widthCount(words.slice(0, i + 1).join(' '));
+        const firstLineWidth = getTextWidth(words.slice(0, i + 1).join(' '), '16px Arial');
         const diff = Math.abs(firstLineWidth - targetFirstLineWidth);
-
         if (diff < bestSplitDiff) {
             bestSplitDiff = diff;
             bestSplitIndex = i;
         }
     }
 
-    // Adjust for comma splits
-    const commaIndex = words.findIndex((word, index) => 
+    const commaIndex = words.findIndex((word, index) =>
         word.endsWith(',') && index > 0 && index < bestSplitIndex);
-    if (commaIndex !== -1 && widthCount(words.slice(0, commaIndex + 1).join(' ')) / totalWidth >= 0.4) {
+    if (commaIndex !== -1 && getTextWidth(words.slice(0, commaIndex + 1).join(' '), '16px Arial') / totalWidth >= 0.4) {
         bestSplitIndex = commaIndex;
     }
 
     let firstLine = words.slice(0, bestSplitIndex + 1).join(' ');
     let secondLine = words.slice(bestSplitIndex + 1).join(' ');
 
-    // Balance lines if there's a significant difference in width
-    const firstLineWidth = widthCount(firstLine);
-    const secondLineWidth = widthCount(secondLine);
+    const firstLineWidth = getTextWidth(firstLine, '16px Arial');
+    const secondLineWidth = getTextWidth(secondLine, '16px Arial');
     const widthDifference = Math.abs(firstLineWidth - secondLineWidth);
     const significantDifferenceThreshold = Math.max(20, totalWidth * 0.01);
-    const longWordThreshold = widthCount('W') * 10;  // Approximate width of 10 'W' characters
+    const longWordThreshold = getTextWidth('W', '16px Arial') * 10;
 
     if (widthDifference > significantDifferenceThreshold && firstLineWidth > secondLineWidth) {
-        const words = firstLine.split(' ');
-        const lastWord = words[words.length - 1];
-        
-        if (widthCount(lastWord) <= longWordThreshold) {
-            const newFirstLineWidth = widthCount(words.slice(0, -1).join(' '));
-            const newSecondLineWidth = widthCount(`${lastWord} ${secondLine}`);
+        const splitWords = firstLine.split(' ');
+        const lastWord = splitWords[splitWords.length - 1];
+        if (getTextWidth(lastWord, '16px Arial') <= longWordThreshold) {
+            const newFirstLineWidth = getTextWidth(splitWords.slice(0, -1).join(' '), '16px Arial');
+            const newSecondLineWidth = getTextWidth(`${lastWord} ${secondLine}`, '16px Arial');
             const newDifference = Math.abs(newFirstLineWidth - newSecondLineWidth);
-            
             if (newDifference < widthDifference) {
-                firstLine = words.slice(0, -1).join(' ');
+                firstLine = splitWords.slice(0, -1).join(' ');
                 secondLine = `${lastWord} ${secondLine}`;
             }
         }
     }
 
-    // Final check: Balance lines if comma break is too aggressive
     const commaBreakThreshold = Math.max(40, totalWidth * 0.2);
-    if (firstLine.endsWith(',') && Math.abs(widthCount(firstLine) - widthCount(secondLine)) > commaBreakThreshold) {
-        const words = text.split(' ');
-        let newSplitIndex = words.length - 1;
+    if (firstLine.endsWith(',') && Math.abs(getTextWidth(firstLine, '16px Arial') - getTextWidth(secondLine, '16px Arial')) > commaBreakThreshold) {
+        const allWords = text.split(' ');
+        let newSplitIndex = allWords.length - 1;
         let newFirstLine = '';
         let newSecondLine = '';
-
         while (newSplitIndex > 0) {
-            newFirstLine = words.slice(0, newSplitIndex).join(' ');
-            newSecondLine = words.slice(newSplitIndex).join(' ');
-            if (widthCount(newFirstLine) <= widthCount(newSecondLine)) {
-                break;
-            }
+            newFirstLine = allWords.slice(0, newSplitIndex).join(' ');
+            newSecondLine = allWords.slice(newSplitIndex).join(' ');
+            if (getTextWidth(newFirstLine, '16px Arial') <= getTextWidth(newSecondLine, '16px Arial')) break;
             newSplitIndex--;
         }
-
-        if (Math.abs(widthCount(newFirstLine) - widthCount(newSecondLine)) < Math.abs(widthCount(firstLine) - widthCount(secondLine))) {
+        if (Math.abs(getTextWidth(newFirstLine, '16px Arial') - getTextWidth(newSecondLine, '16px Arial')) <
+            Math.abs(getTextWidth(firstLine, '16px Arial') - getTextWidth(secondLine, '16px Arial'))) {
             firstLine = newFirstLine;
             secondLine = newSecondLine;
         }
@@ -293,11 +794,9 @@ function splitTextIntoTwoLines(text) {
     return `${firstLine}\n${secondLine}`;
 }
 
-function updateSummary(processedEntries) {
-    let summaryText = `<p><strong>Processed entries:</strong> ${processedEntries.length}</p>`;
-    document.getElementById('summary').innerHTML = summaryText;
-}
+// ── Summary ───────────────────────────────────────────────────────────────────
 
-// Add these event listeners at the end of your script
-document.getElementById('fileName').addEventListener('input', updateFileNameAndLink);
-document.getElementById('input').addEventListener('input', handleInput);
+function updateSummary(processedEntries) {
+    document.getElementById('summary').innerHTML =
+        `<p><strong>Processed entries:</strong> ${processedEntries.length}</p>`;
+}
