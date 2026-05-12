@@ -736,10 +736,22 @@ function splitTextIntoTwoLines(text) {
     const totalWidth = getTextWidth(words.join(' '), _SPLIT_FONT);
     if (totalWidth <= 900) return text;
 
-    let bestSplit = 1;
+    // Prefer breaks after sentence/clause punctuation (, . ! ? – —),
+    // but only when at least two words remain on each side. If any such
+    // candidate exists, restrict the search to those positions.
+    const punctRe = /[,.!?–—-]$/;
+    const punctCandidates = [];
+    for (let i = 2; i <= words.length - 2; i++) {
+        if (punctRe.test(words[i - 1])) punctCandidates.push(i);
+    }
+    const candidates = punctCandidates.length > 0
+        ? punctCandidates
+        : Array.from({ length: words.length - 1 }, (_, k) => k + 1);
+
+    let bestSplit = candidates[0];
     let bestScore = Infinity;
 
-    for (let i = 1; i < words.length; i++) {
+    for (const i of candidates) {
         const w1 = getTextWidth(words.slice(0, i).join(' '), _SPLIT_FONT);
         const w2 = getTextWidth(words.slice(i).join(' '), _SPLIT_FONT);
         // Primary: minimise visual imbalance.
