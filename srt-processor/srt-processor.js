@@ -226,6 +226,77 @@ function parseSRTEntries(raw) {
     return { entries, renumbered };
 }
 
+// ── Editor shortcuts ─────────────────────────────────────────────────────────
+//
+// %%% — split this entry at the marker(s). Timing is divided proportionally
+//       to the character count of each piece.
+// >>> — move text after the marker into the start of the next entry.
+// <<< — move text before the marker into the end of the previous entry.
+// Markers at the boundary (nothing to move, or no neighbour) are stripped.
+
+function applyEditorShortcuts(entries) {
+    // %%% — split entries, allocating time proportionally.
+    const expanded = [];
+    for (const e of entries) {
+        if (!e.text.includes('%%%')) { expanded.push(e); continue; }
+        const pieces = e.text.split(/%%%+/).map(p => p.trim()).filter(p => p.length > 0);
+        if (pieces.length <= 1) {
+            e.text = pieces[0] || '';
+            if (e.text) expanded.push(e);
+            continue;
+        }
+        const t = parseTimecode(e.timecode);
+        if (!t) {
+            e.text = pieces.join('\n');
+            expanded.push(e);
+            continue;
+        }
+        const total = pieces.reduce((s, p) => s + p.length, 0) || 1;
+        const totalMs = Math.max(0, t.endMs - t.startMs);
+        let acc = t.startMs;
+        pieces.forEach((piece, idx) => {
+            const isLast = idx === pieces.length - 1;
+            const endMs = isLast ? t.endMs : acc + Math.round(totalMs * (piece.length / total));
+            expanded.push({
+                id: '',
+                timecode: `${msToTime(acc)} --> ${msToTime(endMs)}`,
+                text: piece,
+            });
+            acc = endMs;
+        });
+    }
+
+    // >>> — push remainder into the next entry.
+    for (let i = 0; i < expanded.length; i++) {
+        const e = expanded[i];
+        const idx = e.text.indexOf('>>>');
+        if (idx === -1) continue;
+        const before = e.text.slice(0, idx).replace(/\s+$/, '');
+        const after = e.text.slice(idx + 3).replace(/^\s+/, '');
+        e.text = before;
+        if (after && i + 1 < expanded.length) {
+            const nxt = expanded[i + 1];
+            nxt.text = nxt.text.trim() === '' ? after : `${after} ${nxt.text.replace(/^\s+/, '')}`;
+        }
+    }
+
+    // <<< — push start into the previous entry.
+    for (let i = 0; i < expanded.length; i++) {
+        const e = expanded[i];
+        const idx = e.text.indexOf('<<<');
+        if (idx === -1) continue;
+        const before = e.text.slice(0, idx).replace(/\s+$/, '');
+        const after = e.text.slice(idx + 3).replace(/^\s+/, '');
+        e.text = after;
+        if (before && i > 0) {
+            const prev = expanded[i - 1];
+            prev.text = prev.text.trim() === '' ? before : `${prev.text.replace(/\s+$/, '')} ${before}`;
+        }
+    }
+
+    return expanded.filter(e => e.text.trim() !== '');
+}
+
 // ── Text cleaning ────────────────────────────────────────────────────────────
 
 function cleanTextEntry(text) {
@@ -349,8 +420,12 @@ function processSRT() {
         report.renumbered = renumbered;
 
         // PHASE 2: Remove empties + renumber
-        const nonEmpty = raw.filter(e => e.text.trim() !== '');
+        let nonEmpty = raw.filter(e => e.text.trim() !== '');
         report.emptyRemoved = raw.length - nonEmpty.length;
+
+        // PHASE 2.5: Editor shortcuts — %%% splits an entry, >>> pushes the
+        // remainder into the next entry, <<< pushes the start into the previous.
+        nonEmpty = applyEditorShortcuts(nonEmpty);
         nonEmpty.forEach((e, i) => { e.id = String(i + 1); });
 
         // PHASE 3: Clean + inspect (with final IDs)
