@@ -57,6 +57,21 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const revertItemBtn = e.target.closest('.revert-item-btn');
+        if (revertItemBtn) {
+            _revertedChanges.add(revertItemBtn.dataset.revertKey);
+            _reportState.openSections.add('__reverted__');
+            processSRT(); // re-run without applying this change
+            return;
+        }
+
+        const restoreItemBtn = e.target.closest('.restore-item-btn');
+        if (restoreItemBtn) {
+            _revertedChanges.delete(restoreItemBtn.dataset.revertKey);
+            processSRT(); // re-run with the change applied again
+            return;
+        }
+
         const uncheckSectionBtn = e.target.closest('.uncheck-section-btn');
         if (uncheckSectionBtn) {
             e.preventDefault();
@@ -99,6 +114,11 @@ const _reportState = {
 };
 let _lastReport = null;
 
+// Keys of changes the user has explicitly reverted, e.g. "periodAdded:42".
+// Cleared whenever the input text changes; survives re-renders triggered by
+// revert/restore clicks (those call processSRT() directly, not handleInput()).
+const _revertedChanges = new Set();
+
 // ── File loading ─────────────────────────────────────────────────────────────
 
 function loadFile(file) {
@@ -117,6 +137,7 @@ function loadFile(file) {
 // ── Input handling ────────────────────────────────────────────────────────────
 
 function handleInput() {
+    _revertedChanges.clear();
     processSRT();
     updateFileName();
 }
@@ -395,7 +416,9 @@ function ensureGapsBetweenSubtitles(entries, report) {
             const newEndMs = Math.max(nxtT.startMs - gapMs, curT.startMs + 200);
             if (newEndMs !== curT.endMs) {
                 report.timingGapsFixed.push({ id: cur.id, oldEnd: curT.end, newEnd: msToTime(newEndMs) });
-                cur.timecode = `${curT.start} --> ${msToTime(newEndMs)}`;
+                if (!_revertedChanges.has(`timingGaps:${cur.id}`)) {
+                    cur.timecode = `${curT.start} --> ${msToTime(newEndMs)}`;
+                }
             }
         }
     }
@@ -451,8 +474,10 @@ function processSRT() {
         for (const entry of nonEmpty) {
             const originalText = entry.text;
             const { text: cleaned, changed } = cleanTextEntry(entry.text);
-            entry.text = cleaned;
             if (changed) {
+                if (!_revertedChanges.has(`whitespace:${entry.id}`)) {
+                    entry.text = cleaned;
+                }
                 const pair = firstChangedPair(originalText, cleaned);
                 report.whitespaceCleaned.push({
                     id: entry.id,
@@ -543,10 +568,12 @@ function processSRT() {
             const startsCap = /^[A-Z]/.test(firstNxtLine.trim());
 
             if (isCommaCont) {
-                if (!/[-–—]$/.test(lastLine.trim())) curLines[curLines.length - 1] += ' –';
-                if (!/^[-–—]/.test(firstNxtLine.trim())) nxtLines[0] = '– ' + nxtLines[0].trim();
-                cur.text = curLines.join('\n');
-                nxt.text = nxtLines.join('\n');
+                if (!_revertedChanges.has(`commaCont:${cur.id}`)) {
+                    if (!/[-–—]$/.test(lastLine.trim())) curLines[curLines.length - 1] += ' –';
+                    if (!/^[-–—]/.test(firstNxtLine.trim())) nxtLines[0] = '– ' + nxtLines[0].trim();
+                    cur.text = curLines.join('\n');
+                    nxt.text = nxtLines.join('\n');
+                }
                 report.commaContinuations.push({
                     id: cur.id, nextId: nxt.id,
                     endLine: curLines[curLines.length - 1],
@@ -559,8 +586,10 @@ function processSRT() {
                 nxt.text = nxtLines.join('\n');
             } else if (!isSentenceEnd && startsCap) {
                 // No sentence end + capital start → add period, flag for review
-                curLines[curLines.length - 1] = curLines[curLines.length - 1].trimEnd() + '.';
-                cur.text = curLines.join('\n');
+                if (!_revertedChanges.has(`periodAdded:${cur.id}`)) {
+                    curLines[curLines.length - 1] = curLines[curLines.length - 1].trimEnd() + '.';
+                    cur.text = curLines.join('\n');
+                }
                 report.periodAdded.push({
                     id: cur.id, nextId: nxt.id,
                     lineFixed: curLines[curLines.length - 1].trim(),
@@ -612,7 +641,7 @@ function buildSectionData(report) {
     const S = [];
 
     if (report.timingGapsFixed.length > 0) S.push({
-        key: 'timingGaps', warn: false,
+        key: 'timingGaps', warn: false, revertable: true,
         title: `Timing gaps enforced (${report.timingGapsFixed.length})`,
         metaCount: report.timingGapsFixed.length,
         items: report.timingGapsFixed.map(g => ({
@@ -622,7 +651,7 @@ function buildSectionData(report) {
     });
 
     if (report.whitespaceCleaned.length > 0) S.push({
-        key: 'whitespace', warn: false,
+        key: 'whitespace', warn: false, revertable: true,
         title: `Whitespace cleaned (${report.whitespaceCleaned.length})`,
         metaCount: report.whitespaceCleaned.length,
         items: report.whitespaceCleaned.map(w => ({
@@ -646,7 +675,7 @@ function buildSectionData(report) {
     });
 
     if (report.commaContinuations.length > 0) S.push({
-        key: 'commaCont', warn: false,
+        key: 'commaCont', warn: false, revertable: true,
         title: `Comma/ellipsis continuations dashed (${report.commaContinuations.length})`,
         metaCount: report.commaContinuations.length,
         items: report.commaContinuations.map(c => ({
@@ -686,7 +715,7 @@ function buildSectionData(report) {
     });
 
     if (report.periodAdded.length > 0) S.push({
-        key: 'periodAdded', warn: true,
+        key: 'periodAdded', warn: true, revertable: true,
         title: `Period added — verify (${report.periodAdded.length})`,
         metaCount: report.periodAdded.length,
         items: report.periodAdded.map(p => ({
@@ -722,13 +751,17 @@ function renderSectionHtml(section) {
     const sKey = section.key;
     const isOpen = _reportState.openSections.has(sKey);
     const warnCls = section.warn ? ' report-warn' : '';
-    const visibleItems = section.items.filter(item =>
-        !_reportState.checkedItems.has(`${sKey}:${item.key}`)
-    );
+    const visibleItems = section.items.filter(item => {
+        const fullKey = `${sKey}:${item.key}`;
+        return !_reportState.checkedItems.has(fullKey) && !_revertedChanges.has(fullKey);
+    });
     if (visibleItems.length === 0) return '';
     const itemsHtml = visibleItems.map(item => {
         const iKey = escapeHtml(`${sKey}:${item.key}`);
-        return `<li><button class="check-item-btn" data-item-key="${iKey}" title="Check off">✓</button><span class="item-body">${item.html}</span></li>`;
+        const revertBtn = section.revertable
+            ? `<button class="revert-item-btn" data-revert-key="${iKey}" title="Revert this change">↩</button>`
+            : '';
+        return `<li><button class="check-item-btn" data-item-key="${iKey}" title="Check off">✓</button>${revertBtn}<span class="item-body">${item.html}</span></li>`;
     }).join('');
     return `<details class="report-section${warnCls}" data-section-key="${escapeHtml(sKey)}"${isOpen ? ' open' : ''}><summary><span class="summary-label">${escapeHtml(section.title)}</span><button class="check-section-btn" data-section-key="${escapeHtml(sKey)}" title="Check off section">✓</button></summary><div class="report-section-body"><ul>${itemsHtml}</ul></div></details>`;
 }
@@ -766,6 +799,33 @@ function renderCheckedZoneHtml(allSections) {
     return `<details class="report-section report-checked-zone" data-section-key="__checked__"${isOpen ? ' open' : ''}><summary><span class="summary-label">Checked (${total})</span><button class="clear-checked-btn" title="Clear all checked">Clear all</button></summary><div class="report-section-body">${innerHtml}</div></details>`;
 }
 
+function renderRevertedZoneHtml(allSections) {
+    const groups = [];
+    for (const section of allSections) {
+        if (!section.revertable) continue;
+        const sKey = section.key;
+        const items = section.items.filter(item =>
+            _revertedChanges.has(`${sKey}:${item.key}`)
+        );
+        if (items.length > 0) groups.push({ section, items });
+    }
+    if (groups.length === 0) return '';
+
+    const total = groups.reduce((s, g) => s + g.items.length, 0);
+    const isOpen = _reportState.openSections.has('__reverted__');
+
+    const innerHtml = groups.map(({ section, items }) => {
+        const sKey = section.key;
+        const itemsHtml = items.map(item => {
+            const iKey = escapeHtml(`${sKey}:${item.key}`);
+            return `<li class="checked-item"><button class="restore-item-btn" data-revert-key="${iKey}" title="Re-apply change">↺</button><span class="item-body">${item.html}</span></li>`;
+        }).join('');
+        return `<div class="checked-group"><div class="checked-group-title"><span>${escapeHtml(section.title)}</span></div><ul>${itemsHtml}</ul></div>`;
+    }).join('');
+
+    return `<details class="report-section report-reverted-zone" data-section-key="__reverted__"${isOpen ? ' open' : ''}><summary><span class="summary-label">Reverted (${total})</span></summary><div class="report-section-body">${innerHtml}</div></details>`;
+}
+
 function updateReport(report) {
     _lastReport = report;
     const contentEl = document.getElementById('reportContent');
@@ -785,22 +845,24 @@ function updateReport(report) {
             mainHtml += renderSectionHtml(section);
         }
     }
-    const checkedHtml = renderCheckedZoneHtml(allSections);
+    const checkedHtml  = renderCheckedZoneHtml(allSections);
+    const revertedHtml = renderRevertedZoneHtml(allSections);
 
-    if (!mainHtml && !checkedHtml) {
+    if (!mainHtml && !checkedHtml && !revertedHtml) {
         contentEl.innerHTML = '<p class="report-placeholder" style="padding:14px 16px">No issues found.</p>';
         metaEl.textContent = 'No issues found.';
         return;
     }
 
-    contentEl.innerHTML = mainHtml + checkedHtml;
+    contentEl.innerHTML = mainHtml + revertedHtml + checkedHtml;
 
     let fixCount = 0, warnCount = 0;
     for (const section of allSections) {
         if (_reportState.checkedSections.has(section.key)) continue;
-        const n = section.items.filter(item =>
-            !_reportState.checkedItems.has(`${section.key}:${item.key}`)
-        ).length;
+        const n = section.items.filter(item => {
+            const fullKey = `${section.key}:${item.key}`;
+            return !_reportState.checkedItems.has(fullKey) && !_revertedChanges.has(fullKey);
+        }).length;
         if (n === 0) continue;
         const count = section.items.length === 1 ? section.metaCount : n;
         if (section.warn) warnCount += count;

@@ -622,6 +622,8 @@ body.wide-layout {
     background: var(--error-bg);
 }
 
+.revert-item-btn,
+.restore-item-btn,
 .check-item-btn,
 .uncheck-item-btn,
 .uncheck-section-btn {
@@ -646,6 +648,13 @@ body.wide-layout {
     background: #ecfdf5;
 }
 
+.revert-item-btn { color: var(--border-strong); }
+.revert-item-btn:hover {
+    color: #b45309;
+    border-color: #fcd34d;
+    background: #fffbeb;
+}
+
 .uncheck-item-btn,
 .uncheck-section-btn {
     color: var(--text-muted);
@@ -658,6 +667,24 @@ body.wide-layout {
     color: var(--primary);
     border-color: var(--info-border);
     background: var(--info-bg);
+}
+
+.restore-item-btn {
+    color: #b45309;
+    opacity: 0.6;
+}
+.restore-item-btn:hover {
+    opacity: 1;
+    color: #059669;
+    border-color: #6ee7b7;
+    background: #ecfdf5;
+}
+
+/* ── Reverted zone ───────────────────────────────────────────────────────────── */
+
+.report-reverted-zone > summary {
+    color: #b45309 !important;
+    font-style: italic;
 }
 
 /* ── Checked zone ────────────────────────────────────────────────────────── */
