@@ -291,7 +291,7 @@ input[type="file"]:hover {
 
 .merge-controls input[type="range"] {
     width: 100%;
-    margin: 10px 0 2px;
+    margin: 10px 0 20px;
     height: 4px;
     border-radius: 2px;
     background: var(--border);
@@ -744,6 +744,24 @@ body.wide-layout {
 
 .file-choose-btn input[type="file"] {
     display: none;
+}
+
+/* ── Shortcuts hint ─────────────────────────────────── */
+
+.shortcuts-hint {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    margin: 0 0 16px;
+    line-height: 1.6;
+}
+
+.shortcuts-hint code {
+    font-family: 'SF Mono', ui-monospace, 'Cascadia Code', monospace;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-size: 0.8em;
 }
 
 /* ── Drag-over state on input textarea ──────────────── */

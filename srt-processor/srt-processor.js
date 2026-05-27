@@ -1,6 +1,9 @@
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('input').addEventListener('input', handleInput);
-    document.getElementById('fileName').addEventListener('input', updateDownloadFilename);
+    document.getElementById('fileName').addEventListener('input', () => {
+        _userEditedFileName = true;
+        updateDownloadFilename();
+    });
     document.getElementById('splitLines').addEventListener('change', handleInput);
     document.getElementById('ignoreLineBreaks').addEventListener('change', handleInput);
 
@@ -82,6 +85,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
 const setBlobUrl = makeBlobUrlSetter();
 
+// ── Filename edit tracking ────────────────────────────────────────────────────
+// True once the user has manually typed in the filename field; prevents
+// auto-suggestion from overwriting their choice on subsequent re-processes.
+let _userEditedFileName = false;
+
 // ── Report state (session-persistent across re-renders) ───────────────────────
 
 const _reportState = {
@@ -95,7 +103,11 @@ let _lastReport = null;
 
 function loadFile(file) {
     const reader = new FileReader();
+    reader.onerror = () => {
+        document.getElementById('error').textContent = 'Error: could not read file.';
+    };
     reader.onload = e => {
+        _userEditedFileName = false; // file load resets the suggestion
         document.getElementById('input').value = e.target.result;
         handleInput();
     };
@@ -110,8 +122,10 @@ function handleInput() {
 }
 
 function updateFileName() {
-    const fileNameInput = document.getElementById('fileName');
-    fileNameInput.value = getSuggestedFileName(document.getElementById('input').value);
+    if (!_userEditedFileName) {
+        const fileNameInput = document.getElementById('fileName');
+        fileNameInput.value = getSuggestedFileName(document.getElementById('input').value);
+    }
     updateDownloadFilename();
 }
 

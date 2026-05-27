@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRT: Add line breaks and dashes</title>
+    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../shared/styles.css">
+</head>
+<body class="wide-layout">
+    <div class="processor-layout">
+
+        <!-- Left: main content -->
+        <div class="processor-main">
+            <div class="container">
+                <div class="nav-links">
+                    <a href="../index.html">← Home</a>
+                    <a href="../text-to-srt/index.html">Text to SRT</a>
+                    <a href="../srt-to-text/index.html">SRT to Text</a>
+                    <a href="../srt-merger/index.html">SRT Merger</a>
+                </div>
+
+                <h1>SRT: Add line breaks and dashes</h1>
+
+                <div class="input-label-row">
+                    <label for="input">Input SRT:</label>
+                    <label class="file-choose-btn" title="Choose an .srt file">
+                        Choose file
+                        <input type="file" id="fileInput" accept=".srt,.txt">
+                    </label>
+                </div>
+                <textarea id="input" placeholder="Paste SRT content here, or drag &amp; drop a file…"></textarea>
+
+                <label for="output">Processed SRT:</label>
+                <textarea id="output" readonly></textarea>
+
+                <div class="file-name-section">
+                    <label for="fileName">Output File Name:</label>
+                    <div class="file-name-input">
+                        <input type="text" id="fileName" placeholder="Enter file name">
+                        <span class="file-extension">.srt</span>
+                    </div>
+                </div>
+
+                <div class="shortcuts-hint">
+                    Editor shortcuts in input: <code>&gt;&gt;&gt;</code> moves text after to next caption · <code>&lt;&lt;&lt;</code> moves text before to previous caption · <code>%%%</code> splits caption here (timing guessed)
+                </div>
+
+                <div class="options">
+                    <label>
+                        <input type="checkbox" id="splitLines" checked>
+                        Split text into two lines
+                    </label>
+                    <label>
+                        <input type="checkbox" id="ignoreLineBreaks">
+                        Ignore existing line breaks
+                    </label>
+                </div>
+
+                <a id="download" style="display:none" download="output.srt">Download SRT</a>
+
+                <div id="downloadWarning" class="warning"></div>
+                <div id="summary" class="info-box"></div>
+                <div id="error"></div>
+            </div>
+        </div>
+
+        <!-- Right: report panel -->
+        <aside class="processor-report">
+            <div class="report-panel">
+                <div class="report-panel-header">
+                    <span class="report-panel-title">Processing Report</span>
+                    <span class="report-panel-meta" id="reportMeta">Paste an SRT file to see the report.</span>
+                </div>
+                <div id="reportContent" class="report-panel-content">
+                    <p class="report-placeholder">No content yet.</p>
+                </div>
+            </div>
+        </aside>
+
+    </div>
+
+    <script src="../shared/utils.js"></script>
+    <script src="srt-processor.js"></script>
+</body>
+</html>

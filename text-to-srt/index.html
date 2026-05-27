@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Text to SRT Converter</title>
+    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../shared/styles.css">
+</head>
+<body>
+    <div class="container">
+        <div class="nav-links">
+            <a href="../index.html">← Home</a>
+            <a href="../srt-processor/index.html">SRT Processor</a>
+            <a href="../srt-to-text/index.html">SRT to Text</a>
+            <a href="../srt-merger/index.html">SRT Merger</a>
+        </div>
+        
+        <h1>Text with time codes to SRT converter</h1>
+        
+        <label for="input">Input Text:</label>
+        <textarea id="input" placeholder="Paste your input text here..."></textarea>
+        
+        <label for="output">Converted SRT:</label>
+        <textarea id="output" readonly></textarea>
+        
+        <div class="file-name-section">
+            <label for="fileName">Output File Name:</label>
+            <div class="file-name-input">
+                <input type="text" id="fileName" value="output">
+                <span class="file-extension">.srt</span>
+            </div>
+        </div>
+        
+        <a id="download" style="display:none" download="output.srt">Download SRT</a>
+        <div id="downloadWarning" class="warning"></div>
+        
+        <div id="summary" class="info-box"></div>
+        
+        <div id="error"></div>
+    </div>
+
+    <script src="../shared/utils.js"></script>
+    <script src="text-to-srt.js"></script>
+</body>
+</html>

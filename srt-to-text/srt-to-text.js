@@ -2,10 +2,16 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('input').addEventListener('input', handleInput);
     document.getElementById('format').addEventListener('input', handleInput);
     document.getElementById('lineBreakHandling').addEventListener('change', handleInput);
-    document.getElementById('fileName').addEventListener('input', updateDownloadLink);
+    document.getElementById('fileName').addEventListener('input', () => {
+        _userEditedFileName = true;
+        updateDownloadLink();
+    });
 });
 
 const setBlobUrl = makeBlobUrlSetter();
+
+// ── Filename edit tracking ────────────────────────────────────────────────────
+let _userEditedFileName = false;
 
 function handleInput() {
     convertFromSRT();
@@ -13,9 +19,10 @@ function handleInput() {
 }
 
 function updateFileName() {
-    const input = document.getElementById('input').value;
-    const fileNameInput = document.getElementById('fileName');
-    fileNameInput.value = getSuggestedFileName(input);
+    if (!_userEditedFileName) {
+        const fileNameInput = document.getElementById('fileName');
+        fileNameInput.value = getSuggestedFileName(document.getElementById('input').value);
+    }
     updateDownloadLink();
 }
 
@@ -45,13 +52,16 @@ function updateDownloadLink() {
 
 function convertFromSRT() {
     try {
-        const input = document.getElementById('input').value;
+        const rawInput = document.getElementById('input').value;
+        // Strip BOM and normalise line endings
+        const input = rawInput.replace(/^﻿/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
         let format = document.getElementById('format').value || 'HH:MM:SS <Text>';
         const lineBreakHandling = document.getElementById('lineBreakHandling').value;
         const lines = input.split('\n');
         let outputLines = [];
         let currentEntry = null;
         let collectingText = false;
+        let inputEntryCount = 0;
 
         // Replace \n in the format with actual line breaks
         format = format.replace(/\\n/g, '\n');
@@ -64,9 +74,9 @@ function convertFromSRT() {
                 if (currentEntry && currentEntry.textLines && currentEntry.textLines.length > 0) {
                     const processedText = processTextLines(currentEntry.textLines, lineBreakHandling);
                     let formattedLine = format
-                        .replace(/HH:MM:SS/, currentEntry.time)
-                        .replace(/hh:mm:ss/, currentEntry.time)
-                        .replace(/<Text>/, processedText);
+                        .replace(/HH:MM:SS/g, currentEntry.time)
+                        .replace(/hh:mm:ss/g, currentEntry.time)
+                        .replace(/<Text>/g, processedText);
                     outputLines.push(formattedLine);
                 }
                 currentEntry = null;
@@ -87,6 +97,7 @@ function convertFromSRT() {
                     textLines: []
                 };
                 collectingText = true;
+                inputEntryCount++;
             }
             // If we're collecting text and have a current entry, add to the text lines
             else if (collectingText && currentEntry) {
@@ -112,8 +123,7 @@ function convertFromSRT() {
         setBlobUrl(downloadLink, outputText);
         downloadLink.style.display = outputText ? 'inline-block' : 'none';
 
-        const summaryText = `
-            <p><strong>Input subtitles:</strong> ${outputLines.length}<br>
+        const summaryText = `<p><strong>Input subtitles:</strong> ${inputEntryCount}<br>
             <strong>Output lines:</strong> ${outputLines.length}</p>`;
         document.getElementById('summary').innerHTML = summaryText;
 
@@ -143,10 +153,7 @@ function processTextLines(textLines, handling) {
     return textLines.join(' ');
 }
 
+// Strip the millisecond component from an SRT timestamp, accepting ',' or '.'
 function formatTime(srtTime) {
-    const timeParts = srtTime.split(',');
-    if (timeParts.length === 2) {
-        return timeParts[0];
-    }
-    return srtTime;
+    return srtTime.split(/[,.]/)[0];
 }
