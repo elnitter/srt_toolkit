@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRT Validator</title>
+    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../shared/styles.css">
+    <style>
+        /* ── Stats grid ──────────────────────────────────────────────────────── */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px 20px;
+        }
+        .stat-item {}
+        .stat-value {
+            display: block;
+            font-weight: 700;
+            font-size: 1.05rem;
+            color: var(--text);
+            letter-spacing: -0.02em;
+            line-height: 1.2;
+        }
+        .stat-label {
+            display: block;
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-top: 1px;
+        }
+
+        /* ── Validation status badge ─────────────────────────────────────────── */
+        .v-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 14px;
+            border-radius: var(--radius-sm);
+            font-weight: 700;
+            font-size: 0.82rem;
+            margin: 0 0 10px;
+            border: 1px solid transparent;
+        }
+        .v-status-ok   { background: #ecfdf5; color: #059669; border-color: #6ee7b7; }
+        .v-status-warn { background: var(--warning-bg); color: var(--warning-text); border-color: var(--warning-border); }
+        .v-status-err  { background: var(--error-bg);   color: var(--error);        border-color: var(--error-border); }
+
+        /* ── Issue item layout ───────────────────────────────────────────────── */
+        .issue-entry-badge {
+            flex-shrink: 0;
+            align-self: flex-start;
+            background: var(--primary-light);
+            color: var(--primary);
+            border-radius: 4px;
+            padding: 1px 6px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            white-space: nowrap;
+            margin-top: 1px;
+        }
+        .issue-body { flex: 1; min-width: 0; }
+        .issue-msg  { display: block; }
+        .issue-detail {
+            display: block;
+            font-family: 'SF Mono', ui-monospace, 'Cascadia Code', monospace;
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+            opacity: 0.85;
+            word-break: break-all;
+        }
+
+        /* ── Severity colouring overrides ────────────────────────────────────── */
+        .report-error > summary   { color: var(--error); }
+        .report-error .report-section-body li { color: #7f1d1d; }
+        .report-error .issue-entry-badge { background: var(--error-bg); color: var(--error); }
+
+        .report-warn > summary    { color: var(--warning-text); }
+        .report-warn .report-section-body li { color: var(--warning-text); }
+        .report-warn .issue-entry-badge { background: var(--warning-bg); color: var(--warning-text); }
+
+        .report-note > summary    { color: var(--text-muted); }
+
+        /* responsive */
+        @media (max-width: 520px) {
+            .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+    </style>
+</head>
+<body class="wide-layout">
+    <div class="processor-layout">
+
+        <!-- ── Left: input + stats ──────────────────────────────────────────── -->
+        <div class="processor-main">
+            <div class="container">
+                <div class="nav-links">
+                    <a href="../index.html">← Home</a>
+                    <a href="../text-to-srt/index.html">Text to SRT</a>
+                    <a href="../srt-processor/index.html">SRT Processor</a>
+                    <a href="../srt-to-text/index.html">SRT to Text</a>
+                    <a href="../srt-merger/index.html">SRT Merger</a>
+                    <a href="../srt-splitter/index.html">SRT Splitter</a>
+                </div>
+
+                <h1>SRT Validator</h1>
+
+                <div class="input-label-row">
+                    <label for="input">Input SRT:</label>
+                    <label class="file-choose-btn" title="Choose an .srt file">
+                        📂 Open file
+                        <input type="file" id="fileInput" accept=".srt,.txt">
+                    </label>
+                </div>
+                <textarea id="input" placeholder="Paste your SRT content here…"></textarea>
+
+                <div id="summary" class="info-box" style="display:none"></div>
+                <div id="error"></div>
+            </div>
+        </div>
+
+        <!-- ── Right: validation report ─────────────────────────────────────── -->
+        <aside class="processor-report">
+            <div class="report-panel">
+                <div class="report-panel-header">
+                    <span class="report-panel-title">Validation Report</span>
+                    <span class="report-panel-meta" id="reportMeta">Paste an SRT file to begin.</span>
+                </div>
+                <div id="reportContent" class="report-panel-content">
+                    <p class="report-placeholder" style="padding:12px 14px">Paste or open an SRT file to validate it.</p>
+                </div>
+            </div>
+        </aside>
+
+    </div>
+
+    <script src="../shared/utils.js"></script>
+    <script src="srt-validator.js"></script>
+</body>
+</html>
