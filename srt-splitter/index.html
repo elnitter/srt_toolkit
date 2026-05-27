@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRT Splitter</title>
+    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../shared/styles.css">
+    <style>
+        .char-limit-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 22px;
+        }
+        .char-limit-row label {
+            margin: 0;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .char-limit-row input[type="number"] {
+            width: 110px;
+            margin: 0;
+            font-family: 'Lato', sans-serif;
+            font-size: 0.9rem;
+            border: 1.5px solid var(--border);
+            border-radius: var(--radius);
+            padding: 10px 13px;
+            background: var(--surface-2);
+            color: var(--text);
+            transition: border-color 0.18s, box-shadow 0.18s;
+        }
+        .char-limit-row input[type="number"]:focus {
+            outline: none;
+            border-color: var(--primary);
+            background: var(--surface);
+            box-shadow: 0 0 0 3px rgba(92, 103, 242, 0.13);
+        }
+        .char-limit-hint {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        /* Parts output */
+        #parts-container {
+            margin-top: 4px;
+        }
+        .parts-summary {
+            font-size: 0.875rem;
+            color: var(--text-muted);
+            margin-bottom: 16px;
+            font-weight: 600;
+        }
+        .part-block {
+            border: 1.5px solid var(--border);
+            border-radius: var(--radius);
+            margin-bottom: 16px;
+            overflow: hidden;
+            background: var(--surface);
+        }
+        .part-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            background: var(--surface-2);
+            border-bottom: 1px solid var(--border);
+            flex-wrap: wrap;
+        }
+        .part-label {
+            font-weight: 700;
+            font-size: 0.82rem;
+            color: var(--text);
+            letter-spacing: -0.01em;
+        }
+        .part-meta {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            flex: 1;
+        }
+        .part-meta.over-limit {
+            color: var(--error);
+            font-weight: 700;
+        }
+        .part-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: var(--surface);
+            border: 1.5px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 4px 11px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            cursor: pointer;
+            font-family: 'Lato', sans-serif;
+            text-decoration: none;
+            transition: border-color 0.15s, color 0.15s, background 0.15s;
+        }
+        .part-btn:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+            background: var(--primary-light);
+        }
+        .part-btn.copied {
+            color: #059669;
+            border-color: #6ee7b7;
+            background: #ecfdf5;
+        }
+        .part-textarea {
+            width: 100%;
+            height: 160px;
+            margin: 0;
+            border: none;
+            border-radius: 0;
+            font-family: 'SF Mono', ui-monospace, 'Cascadia Code', 'Fira Mono', monospace;
+            font-size: 0.8rem;
+            line-height: 1.6;
+            padding: 12px 14px;
+            background: var(--surface);
+            color: var(--text-muted);
+            resize: vertical;
+        }
+        .part-textarea:focus {
+            outline: none;
+            box-shadow: none;
+            background: var(--surface);
+            border-color: transparent;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="nav-links">
+            <a href="../index.html">← Home</a>
+            <a href="../text-to-srt/index.html">Text to SRT</a>
+            <a href="../srt-processor/index.html">SRT Processor</a>
+            <a href="../srt-to-text/index.html">SRT to Text</a>
+            <a href="../srt-merger/index.html">SRT Merger</a>
+        </div>
+
+        <h1>SRT Splitter</h1>
+
+        <div class="input-label-row">
+            <label for="input">Input SRT:</label>
+            <label class="file-choose-btn">
+                📂 Open file
+                <input type="file" id="fileInput" accept=".srt,.txt">
+            </label>
+        </div>
+        <textarea id="input" placeholder="Paste your SRT content here…"></textarea>
+
+        <div class="char-limit-row">
+            <label for="maxChars">Max characters per part:</label>
+            <input type="number" id="maxChars" value="1500" min="100" step="100">
+            <span class="char-limit-hint">Split never breaks inside a subtitle entry.</span>
+        </div>
+
+        <label>Output Parts:</label>
+        <div id="parts-container"></div>
+
+        <div id="summary" class="info-box" style="display:none"></div>
+        <div id="error"></div>
+    </div>
+
+    <script src="../shared/utils.js"></script>
+    <script src="srt-splitter.js"></script>
+</body>
+</html>
