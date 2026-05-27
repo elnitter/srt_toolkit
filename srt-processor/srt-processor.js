@@ -387,12 +387,32 @@ function checkMissingApostrophes(text) {
 
 // ── Continuation helpers ─────────────────────────────────────────────────────
 
+// All closing-quote characters that can legitimately follow sentence punctuation.
+// Written as explicit Unicode escapes so the actual codepoints are unambiguous —
+// pasting curly quotes into a regex character class silently folds them into
+// their straight-quote lookalikes in most editors.
+//   U+0022 "   straight double quote
+//   U+0027 '   straight single quote / apostrophe
+//   U+00AB «   left-pointing double angle quotation mark
+//   U+00BB »   right-pointing double angle quotation mark
+//   U+2018 '   left single quotation mark
+//   U+2019 '   right single quotation mark
+//   U+201A ‚   single low-9 quotation mark
+//   U+201B ‛   single high-reversed-9 quotation mark
+//   U+201C "   left double quotation mark
+//   U+201D "   right double quotation mark
+//   U+201E „   double low-9 quotation mark
+//   U+201F ‟   double high-reversed-9 quotation mark
+//   U+2039 ‹   single left-pointing angle quotation mark
+//   U+203A ›   single right-pointing angle quotation mark
+const CLOSING_QUOTE_RE = /["'«»‘’‚‛“”„‟‹›]+$/;
+
 function endsWithSentencePunct(line) {
     const t = line.trim();
-    // Strip trailing closing-quote characters before checking punctuation so
-    // that lines ending with ."  ."  .'  !"  etc. are correctly recognised
-    // as sentence endings and don't get a spurious extra period added.
-    const stripped = t.replace(/["""'''»›]+$/, '');
+    // Strip any trailing quote characters before checking punctuation so that
+    // lines ending with ."  ."  .'  !"  etc. are correctly recognised as
+    // sentence endings and don't get a spurious extra period added.
+    const stripped = t.replace(CLOSING_QUOTE_RE, '');
     return /[.?!:»«]$/.test(t) || /[-–—]$/.test(t) || /[.?!:]$/.test(stripped);
 }
 
