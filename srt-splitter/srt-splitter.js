@@ -101,13 +101,17 @@ function parseSRT(raw) {
         entries.push({ startTime: startTime.trim(), endTime: endTime.trim(), text });
     }
 
+    // Stamp each entry with its 1-based global sequence number so chunks
+    // continue numbering across parts instead of restarting from 1.
+    entries.forEach((e, i) => { e.globalIndex = i + 1; });
+
     return entries;
 }
 
-// ── Serialise a chunk of entries as SRT (renumbered from 1) ───────────────────
+// ── Serialise a chunk of entries as SRT (preserves global numbering) ──────────
 function formatChunk(entries) {
     return entries
-        .map((e, i) => `${i + 1}\n${e.startTime} --> ${e.endTime}\n${e.text}`)
+        .map(e => `${e.globalIndex}\n${e.startTime} --> ${e.endTime}\n${e.text}`)
         .join('\n\n');
 }
 
