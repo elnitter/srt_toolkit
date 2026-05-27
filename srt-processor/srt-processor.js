@@ -368,7 +368,11 @@ function checkMissingApostrophes(text) {
 
 function endsWithSentencePunct(line) {
     const t = line.trim();
-    return /[.?!:»«]$/.test(t) || /[-–—]$/.test(t);
+    // Strip trailing closing-quote characters before checking punctuation so
+    // that lines ending with ."  ."  .'  !"  etc. are correctly recognised
+    // as sentence endings and don't get a spurious extra period added.
+    const stripped = t.replace(/["""'''»›]+$/, '');
+    return /[.?!:»«]$/.test(t) || /[-–—]$/.test(t) || /[.?!:]$/.test(stripped);
 }
 
 function endsWithContinuationPunct(line) {
