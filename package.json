@@ -1,0 +1,13 @@
+{
+  "name": "js-srt-processors",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser-based SRT tools suite",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node test/smoke.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.0"
+  }
+}

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRT Manual Editor</title>
+    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../shared/styles.css">
+    <link rel="stylesheet" href="editor.css">
+</head>
+<body class="wide-layout me-root">
+    <div class="nav-links">
+        <a href="../index.html">← Home</a>
+        <a href="../srt-processor/index.html">SRT Processor</a>
+    </div>
+    <h1>SRT Manual Editor</h1>
+
+    <div class="me-toolbar">
+        <div class="me-toolbar-row">
+            <button class="me-btn me-primary" id="loadSrtBtn">Load SRT…</button>
+            <input type="file" id="srtInput" accept=".srt,.txt" class="hidden">
+            <button class="me-btn" id="loadVideoBtn">Load video…</button>
+            <input type="file" id="videoInput" accept="video/*" class="hidden">
+            <span class="me-count" id="count"></span>
+            <button class="me-btn me-primary me-dl" id="downloadBtn">↓ Download SRT</button>
+        </div>
+        <div class="me-legend" id="legend" style="margin:10px 0 0"></div>
+    </div>
+
+    <div class="me-main">
+        <div class="me-list" id="list"></div>
+        <div class="me-editor">
+            <div class="me-editor-h">
+                <span class="me-pos" id="focusTitle">No subtitle selected</span>
+                <span class="me-time" id="focusTime"></span>
+            </div>
+            <div class="me-line" id="line1"></div>
+            <div class="me-break-gap" id="breakGap" title="Break point — ← / → or click a word to move"></div>
+            <div class="me-line" id="line2"></div>
+            <div class="me-hint" style="margin-top:18px">
+                ← / → move the break point · click a word to split there · Enter splits into two subtitles · ⌘K for all commands
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating video: small, top-left, out of the way -->
+    <div class="me-float-video" id="floatVideo">
+        <video id="video" playsinline></video>
+        <div class="me-float-caption" id="floatCaption"></div>
+        <div class="me-resize-handle" id="floatVideoHandle">↘</div>
+    </div>
+
+    <!-- Command palette -->
+    <div class="me-pal-overlay hidden" id="palOverlay">
+        <div class="me-pal-box">
+            <input class="me-pal-input" id="palInput" placeholder="Type a command…" autocomplete="off">
+            <div class="me-pal-list" id="palList"></div>
+        </div>
+    </div>
+
+    <div class="me-toast" id="toast"></div>
+
+    <script src="../shared/utils.js"></script>
+    <script src="../shared/srt-engine.js"></script>
+    <script src="editor-core.js"></script>
+    <script src="editor-shared.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
