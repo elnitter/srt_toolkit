@@ -19,6 +19,9 @@
         base: 'output',
         videoEl: null,
         originalRaw: '',
+        audioBuffer: null,
+        frameMs: 40,            // 1 frame at 25 fps
+        timingTarget: 'start',  // which boundary the frame-step keys move
     };
 
     // Undo/redo stacks — snapshots of { subs, active }. Cap to bound memory.
@@ -100,6 +103,8 @@
             active: state.active,
             base: state.base,
             raw: state.originalRaw,
+            frameMs: state.frameMs,
+            target: state.timingTarget,
         });
     }
     function deserializeState(str) {
@@ -112,6 +117,8 @@
             state.active = Math.min(d.active || 0, state.subs.length - 1);
             if (typeof d.base === 'string') state.base = d.base;
             if (typeof d.raw === 'string') state.originalRaw = d.raw;
+            if (typeof d.frameMs === 'number' && d.frameMs > 0) state.frameMs = d.frameMs;
+            if (d.target === 'start' || d.target === 'end') state.timingTarget = d.target;
             return true;
         } catch (e) { return null; }
     }
@@ -206,6 +213,45 @@
         if (el) startLoop();
     };
 
+    // ── Waveform / frame stepping ───────────────────────────────────────────
+    editor.audioBuffer = () => state.audioBuffer;
+    editor.setAudioBuffer = function (buf) {
+        state.audioBuffer = buf || null;
+        refreshWave();
+    };
+    editor.frameMs = () => state.frameMs;
+    editor.setFrameMs = function (ms) {
+        if (!(ms > 0)) return;
+        state.frameMs = ms;
+        toast(`Frame step = ${Math.round(ms)} ms`);
+        refreshWave();
+    };
+    editor.timingTarget = () => state.timingTarget;
+    editor.refreshWave = refreshWave;
+    // Nudge a specific boundary (start or end) by one frame.
+    //   which: 'start' | 'end'   dir: -1 earlier, +1 later
+    editor.frameStep = function (which, dir) {
+        if (state.active < 0) return;
+        if (which !== 'start' && which !== 'end') which = 'start';
+        state.timingTarget = which;
+        editor.nudge(which, (dir < 0 ? -1 : 1) * state.frameMs);
+    };
+    // Set the active boundary to the video's current playhead time.
+    //   which: 'start' | 'end'
+    editor.setBoundaryToCurrent = function (which) {
+        const s = editor.active();
+        if (!s) return;
+        if (!state.videoEl) { toast('Load a video first'); return; }
+        if (which !== 'start' && which !== 'end') which = 'start';
+        const t = Math.round((state.videoEl.currentTime || 0) * 1000);
+        commit();
+        if (which === 'start') s.startMs = Math.max(0, Math.min(t, s.endMs - 50));
+        else s.endMs = Math.max(s.startMs + 50, t);
+        toast(`Set ${which} to ${SrtEngine.msToTime(which === 'start' ? s.startMs : s.endMs)}`);
+        refreshAll();
+        pushHistory();
+    };
+
     // ── Accessors ────────────────────────────────────────────────────────────
     editor.count = () => state.subs.length;
     editor.subs = () => state.subs;
@@ -224,9 +270,14 @@
     editor.timecode = (s) => `${SrtEngine.msToTime(s.startMs)} --> ${SrtEngine.msToTime(s.endMs)}`;
 
     // ── Rendering triggers ───────────────────────────────────────────────────
-    function refreshAll() { if (cb.renderList) cb.renderList(); if (cb.renderSelect) cb.renderSelect(); }
+    function refreshAll() {
+        if (cb.renderList) cb.renderList();
+        if (cb.renderSelect) cb.renderSelect();
+        if (cb.renderWave) cb.renderWave();
+    }
     function refreshSelect() { if (cb.renderSelect) cb.renderSelect(); }
     function toast(msg) { if (cb.toast) cb.toast(msg); }
+    function refreshWave() { if (cb.renderWave) cb.renderWave(); }
 
     // ── Selection ────────────────────────────────────────────────────────────
     editor.setActive = function (i) {
@@ -235,6 +286,7 @@
         if (cb.onSelectChange) cb.onSelectChange();
         if (cb.renderSelect) cb.renderSelect();
         if (cb.renderList) cb.renderList();
+        refreshWave();
         if (state.videoEl) state.videoEl.currentTime = state.subs[i].startMs / 1000;
     };
     editor.next = (n) => editor.setActive(state.active + (n || 1));
@@ -325,14 +377,110 @@
         pushHistory();
     };
 
+    // Merge with the previous subtitle (combined span, keeps previous start).
+    editor.mergePrevious = function () {
+        const i = state.active;
+        if (i <= 0) { toast('No previous subtitle to merge'); return; }
+        const a = state.subs[i - 1], b = state.subs[i];
+        const [l1, l2] = defaultBreak(joinWords([...a.line1, ...a.line2, ...b.line1, ...b.line2]));
+        const merged = { id: '', startMs: a.startMs, endMs: b.endMs, line1: l1, line2: l2 };
+        commit();
+        state.subs.splice(i - 1, 2, merged);
+        renumber();
+        toast(`Merged #${i} with previous`);
+        editor.setActive(i - 1);
+        refreshAll();
+        pushHistory();
+    };
+
+    // ── Move words across subtitle boundaries ────────────────────────────────
+    // Move a word from one subtitle to its neighbour. Continuation dashes live
+    // as separate '–' tokens at the boundary of a subtitle (the editor's word
+    // model after loadSRT), so they are stripped from the moved word and the
+    // boundary dash is re-derived after each move.
+
+    // True when a token is a standalone dash.
+    const isDashToken = w => /^[–—]$/.test(String(w).trim());
+    const realWordCount = s => [...s.line1, ...s.line2].filter(w => !isDashToken(w)).length;
+    // Strip leading or trailing standalone-dash tokens from a word list.
+    function stripLeadingDashes(arr) { while (arr.length && isDashToken(arr[0])) arr.shift(); return arr; }
+    function stripTrailingDashes(arr) { while (arr.length && isDashToken(arr[arr.length - 1])) arr.pop(); return arr; }
+    // Split a flat word list into two visual-width lines (dashes already removed).
+    function setLines(s, tokens) {
+        if (tokens.length <= 1) { s.line1 = tokens.slice(); s.line2 = []; return; }
+        const two = SrtEngine.splitTextIntoTwoLines(tokens.join(' '));
+        const lines = two.split('\n');
+        s.line1 = wordsOf(lines[0]);
+        s.line2 = lines.length > 1 ? wordsOf(lines[1]) : [];
+    }
+    // Re-derive the continuation dash across the boundary prevS → nextS.
+    function ensureBoundaryDash(prevS, nextS) {
+        const pa = prevS.line2.length ? prevS.line2 : prevS.line1;
+        const nb = nextS.line1;
+        if (!pa.length || !nb.length) return;
+        stripTrailingDashes(pa);
+        stripLeadingDashes(nb);
+        if (!pa.length || !nb.length) return;
+        const lastTok = pa[pa.length - 1];
+        if (/[-–—]$/.test(lastTok)) return;
+        const isSentenceEnd = SrtEngine.endsWithSentencePunct(pa.join(' '));
+        const isCommaCont = SrtEngine.endsWithContinuationPunct(pa.join(' '));
+        const fc = (nb[0] || '')[0];
+        const startsLower = fc !== '' && fc === fc.toLowerCase() && isNaN(parseInt(fc));
+        const startsDigit = !isNaN(parseInt(fc));
+        if (!isSentenceEnd && (isCommaCont || startsLower || startsDigit)) {
+            pa.push('–');
+            nb.unshift('–');
+        }
+    }
+
+    // Move the FIRST word of the current subtitle to the END of the previous.
+    editor.moveWordToPrevious = function () {
+        const i = state.active;
+        if (i <= 0) { toast('No previous subtitle'); return; }
+        const a = state.subs[i], p = state.subs[i - 1];
+        const aWords = [...a.line1, ...a.line2];
+        if (realWordCount(a) < 2) { toast('Need ≥ 2 words to move one from the start'); return; }
+        commit();
+        stripLeadingDashes(aWords);
+        const word = aWords.shift();
+        setLines(a, aWords);
+        const pWords = stripTrailingDashes([...p.line1, ...p.line2]);
+        pWords.push(word);
+        setLines(p, pWords);
+        ensureBoundaryDash(p, a);
+        toast('Moved first word to previous subtitle');
+        refreshAll();
+        pushHistory();
+    };
+
+    // Move the LAST word of the current subtitle to the START of the next.
+    editor.moveWordToNext = function () {
+        const i = state.active;
+        if (i < 0 || i >= state.subs.length - 1) { toast('No next subtitle'); return; }
+        const a = state.subs[i], b = state.subs[i + 1];
+        if (realWordCount(a) < 2) { toast('Need ≥ 2 words to move one from the end'); return; }
+        commit();
+        const aWords = stripTrailingDashes([...a.line1, ...a.line2]);
+        const word = aWords.pop();
+        setLines(a, aWords);
+        const bWords = stripLeadingDashes([...b.line1, ...b.line2]);
+        bWords.unshift(word);
+        setLines(b, bWords);
+        ensureBoundaryDash(a, b);
+        toast('Moved last word to next subtitle');
+        refreshAll();
+        pushHistory();
+    };
+
     // ── Nudge timing ─────────────────────────────────────────────────────────
     editor.nudge = function (which, deltaMs) {
         const s = editor.active();
         if (!s) return;
         commit();
-        if (which === 'start') s.startMs = Math.max(0, s.startMs + deltaMs);
+        if (which === 'start') s.startMs = Math.max(0, Math.min(s.startMs + deltaMs, s.endMs - 50));
         else s.endMs = Math.max(s.startMs + 50, s.endMs + deltaMs);
-        toast(`Nudged ${which} ${deltaMs >= 0 ? '+' : ''}${deltaMs}ms`);
+        toast(`Nudged ${which} ${deltaMs >= 0 ? '+' : ''}${Math.round(deltaMs)}ms`);
         refreshAll();
         pushHistory();
     };
@@ -419,6 +567,7 @@
                     if (cb.onSelectChange) cb.onSelectChange();
                     if (cb.renderSelect) cb.renderSelect();
                     if (cb.renderList) cb.renderList();
+                    refreshWave();
                 }
             }
         };

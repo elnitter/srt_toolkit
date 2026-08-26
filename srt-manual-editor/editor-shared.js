@@ -60,6 +60,7 @@
                 videoEl.controls = true;
                 SrtEditor.setVideo(videoEl);
                 shell.onVideoLoaded && shell.onVideoLoaded(videoEl);
+                decodeWaveform(f);
             }
         });
 
@@ -70,9 +71,45 @@
             const f = e.dataTransfer.files && e.dataTransfer.files[0];
             if (f) {
                 if (f.name.toLowerCase().endsWith('.srt') || f.type.startsWith('text/')) readSrt(f);
-                else { videoEl.src = URL.createObjectURL(f); videoEl.controls = true; SrtEditor.setVideo(videoEl); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); }
+                else { videoEl.src = URL.createObjectURL(f); videoEl.controls = true; SrtEditor.setVideo(videoEl); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); decodeWaveform(f); }
             }
         });
+
+        // Decode the video's audio so the zoomed waveform can be rendered.
+        // Local files are same-origin blob URLs, so decoding always succeeds.
+        function decodeWaveform(file) {
+            if (typeof window.Waveform !== 'object') return;
+            showWaveLoading(true, 'Reading video…');
+            Waveform.decode(file, progress => {
+                if (progress.phase === 'read' && typeof progress.fraction === 'number') {
+                    showWaveLoading(true, `Reading video… ${Math.round(progress.fraction * 100)}%`, progress.fraction);
+                } else if (progress.phase === 'decode') {
+                    showWaveLoading(true, 'Decoding audio track…', null);
+                }
+            })
+                .then(buf => { showWaveLoading(false); SrtEditor.setAudioBuffer(buf); shell.toast('Waveform ready'); })
+                .catch(err => { showWaveLoading(false); shell.toast('Waveform unavailable: ' + (err && err.message ? err.message : 'could not decode audio')); });
+        }
+
+        // Waveform loading indicator (in the editor pane next to the strip).
+        // determinate: 0..1 for real progress, null for an indeterminate sweep.
+        function showWaveLoading(show, msg, determinate) {
+            const el = document.getElementById('waveLoading');
+            const fill = document.getElementById('waveLoadFill');
+            const label = document.getElementById('waveLoadMsg');
+            if (!el) return;
+            if (!show) { el.classList.add('hidden'); return; }
+            if (label && msg) label.textContent = msg;
+            el.classList.remove('hidden');
+            if (!fill) return;
+            if (typeof determinate === 'number') {
+                fill.classList.remove('indeterminate');
+                fill.style.width = Math.max(2, Math.min(100, determinate * 100)) + '%';
+            } else {
+                fill.classList.add('indeterminate');
+                fill.style.width = '';
+            }
+        }
 
         // Download
         const dl = document.getElementById(opts.downloadId);
@@ -106,6 +143,9 @@
             // Ignore when typing in inputs/textareas
             const t = e.target;
             if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+            // Let ⌘/Ctrl+key combos (⌘Z undo, ⌘K palette, ⌘C copy…) be handled
+            // by higher-level handlers, not the plain-key map.
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
 
             const spec = map[e.key] || map[e.code];
             if (!spec) return;
@@ -177,13 +217,35 @@ In the end it is not the loud voices that matter most but the quiet ones that la
     // ── Draggable + resizable floating element ─────────────────────────────────
     // el: the container (position: fixed). handle: the corner element to resize.
     // Dragging the handle resizes; dragging anywhere else on el moves it.
-    shell.makeFloating = (elId, handleId) => {
+    // Size + position are persisted to localStorage and restored next session.
+    shell.makeFloating = (elId, handleId, storageKey) => {
         const el = document.getElementById(elId);
         const handle = document.getElementById(handleId);
         if (!el || !handle) return;
+        const KEY = storageKey || 'srt-manual-editor-float-rect';
 
         const minW = parseInt(getComputedStyle(el).minWidth, 10) || 140;
         const minH = parseInt(getComputedStyle(el).minHeight, 10) || 90;
+
+        function save() {
+            try {
+                window.localStorage.setItem(KEY, JSON.stringify({
+                    left: el.offsetLeft, top: el.offsetTop,
+                    width: el.offsetWidth, height: el.offsetHeight,
+                }));
+            } catch (e) {}
+        }
+        function restore() {
+            try {
+                const d = JSON.parse(window.localStorage.getItem(KEY));
+                if (!d || typeof d.width !== 'number' || typeof d.height !== 'number') return;
+                el.style.width = Math.max(minW, Math.round(d.width)) + 'px';
+                el.style.height = Math.max(minH, Math.round(d.height)) + 'px';
+                if (typeof d.left === 'number') el.style.left = Math.round(d.left) + 'px';
+                if (typeof d.top === 'number') el.style.top = Math.round(d.top) + 'px';
+            } catch (e) {}
+        }
+        restore();
 
         function startMove(e) {
             e.preventDefault();
@@ -198,6 +260,7 @@ In the end it is not the loud voices that matter most but the quiet ones that la
                 el.classList.remove('me-dragging');
                 window.removeEventListener('pointermove', move);
                 window.removeEventListener('pointerup', up);
+                save();
             }
             window.addEventListener('pointermove', move);
             window.addEventListener('pointerup', up);
@@ -219,6 +282,7 @@ In the end it is not the loud voices that matter most but the quiet ones that la
                 el.classList.remove('me-dragging');
                 window.removeEventListener('pointermove', move);
                 window.removeEventListener('pointerup', up);
+                save();
             }
             window.addEventListener('pointermove', move);
             window.addEventListener('pointerup', up);

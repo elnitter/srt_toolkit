@@ -222,6 +222,31 @@ async function testManualEditor() {
         const a2 = window.SrtEditor.subText(window.SrtEditor.subs()[0]);
         const b2 = window.SrtEditor.subText(window.SrtEditor.subs()[1]);
         assert.ok(!a2.endsWith('–'), `no dash when first part ends a sentence (got "${a2}")`);
+
+        // Move words across subtitle boundaries, preserving continuation dashes
+        window.SrtEditor.loadSRT(
+            '1\n00:00:00,000 --> 00:00:04,000\nThe negotiations have been ongoing –\n\n' +
+            '2\n00:00:04,000 --> 00:00:06,000\n– for several weeks now',
+            't');
+        window.SrtEditor.setActive(0);
+        window.SrtEditor.moveWordToNext();
+        const n1 = window.SrtEditor.subText(window.SrtEditor.subs()[0]);
+        const n2 = window.SrtEditor.subText(window.SrtEditor.subs()[1]);
+        assert.ok(n1.includes('ongoing') === false, 'last word moved out of sub1');
+        assert.ok(n2.startsWith('– ongoing'), `moved word leads next subtitle with dash (got "${n2}")`);
+        assert.ok(!/–\s+–/.test(n1), `no doubled dashes inside sub1 (got "${n1}")`);
+        assert.ok(!/–\s+–/.test(n2), `no doubled dashes inside sub2 (got "${n2}")`);
+
+        window.SrtEditor.loadSRT(
+            '1\n00:00:00,000 --> 00:00:04,000\nHe said that it is fine\n\n' +
+            '2\n00:00:04,000 --> 00:00:06,000\nTomorrow we will leave',
+            's');
+        window.SrtEditor.setActive(1);
+        window.SrtEditor.moveWordToPrevious();
+        const p1 = window.SrtEditor.subText(window.SrtEditor.subs()[0]);
+        assert.ok(p1.includes('Tomorrow'), 'first word moved to previous subtitle');
+        const p2 = window.SrtEditor.subText(window.SrtEditor.subs()[1]);
+        assert.ok(!p2.includes('Tomorrow'), 'word removed from source subtitle');
     });
 }
 

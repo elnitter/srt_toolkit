@@ -37,6 +37,21 @@
             <div class="me-line" id="line1"></div>
             <div class="me-break-gap" id="breakGap" title="Break point — ← / → or click a word to move"></div>
             <div class="me-line" id="line2"></div>
+            <div class="me-wave hidden" id="waveWrap">
+                <div class="me-wave-h">
+                    <span class="me-wave-target" id="waveTarget">Editing: start</span>
+                    <span class="me-wave-frame" id="waveFrame">frame: 40 ms · P to change</span>
+                </div>
+                <div class="me-wave-canvas-wrap">
+                    <canvas id="waveCanvas"></canvas>
+                    <div class="me-wave-playhead" id="wavePlayhead"></div>
+                </div>
+                <div class="me-wave-range" id="waveRange"></div>
+            </div>
+            <div class="me-wave-load hidden" id="waveLoading">
+                <span class="me-wave-load-msg" id="waveLoadMsg">Reading video…</span>
+                <div class="me-wave-load-bar"><div class="me-wave-load-fill" id="waveLoadFill"></div></div>
+            </div>
             <div class="me-hint" style="margin-top:18px">
                 ← / → move the break point · click a word to split there · Enter splits into two subtitles · ⌘K for all commands
             </div>
@@ -58,11 +73,20 @@
         </div>
     </div>
 
+    <!-- Frame-rate picker -->
+    <div class="me-fr-overlay hidden" id="frOverlay">
+        <div class="me-fr-box">
+            <div class="me-fr-title">Frame rate — sets the 1-frame nudge step</div>
+            <div class="me-fr-list" id="frList"></div>
+        </div>
+    </div>
+
     <div class="me-toast" id="toast"></div>
 
     <script src="../shared/utils.js"></script>
     <script src="../shared/srt-engine.js"></script>
     <script src="editor-core.js"></script>
+    <script src="waveform.js"></script>
     <script src="editor-shared.js"></script>
     <script src="app.js"></script>
 </body>
