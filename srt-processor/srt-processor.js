@@ -265,6 +265,7 @@ function parseSRTEntries(raw) {
 //
 // %%% — split this entry at the marker(s). Timing is divided proportionally
 //       to the character count of each piece.
+// %%  — force a line break in this caption (kept within the same entry).
 // >>> — move text after the marker into the start of the next entry.
 // <<< — move text before the marker into the end of the previous entry.
 // Markers at the boundary (nothing to move, or no neighbour) are stripped.
@@ -326,6 +327,15 @@ function applyEditorShortcuts(entries) {
         if (before && i > 0) {
             const prev = expanded[i - 1];
             prev.text = prev.text.trim() === '' ? before : `${prev.text.replace(/\s+$/, '')} ${before}`;
+        }
+    }
+
+    // %% — force a line break within this caption.
+    // Runs after %%% splitting so that any leftover %% in the original text
+    // (e.g. "a%%%b%%c") becomes a newline in its resulting piece.
+    for (const e of expanded) {
+        if (e.text.includes('%%')) {
+            e.text = e.text.split('%%').join('\n');
         }
     }
 
@@ -911,13 +921,16 @@ function splitTextIntoTwoLines(text) {
     const totalWidth = getTextWidth(words.join(' '), _SPLIT_FONT);
     if (totalWidth <= 900) return text;
 
-    // Prefer breaks after sentence/clause punctuation (, . ! ? – —),
-    // but only when at least two words remain on each side. If any such
-    // candidate exists, restrict the search to those positions.
+    // Prefer breaks after punctuation (. , ! ? – —), but only when the
+    // punctuation is followed by a single word (so "…, word" or "…. word"
+    // hangs off the end of the line). If more words follow the punctuation,
+    // don't force the break there — fall back to balancing the lines by
+    // visual width instead.
     const punctRe = /[,.!?–—-]$/;
     const punctCandidates = [];
     for (let i = 2; i <= words.length - 2; i++) {
-        if (punctRe.test(words[i - 1])) punctCandidates.push(i);
+        const prev = words[i - 1];
+        if (punctRe.test(prev) && words.length - i === 1) punctCandidates.push(i);
     }
     const candidates = punctCandidates.length > 0
         ? punctCandidates
