@@ -5,9 +5,6 @@ keyboard-driven tool for fixing/merging/splitting SRT subtitles after the shared
 `SrtEngine` auto-processing pipeline. It is the sole editor (the v1–v5 prototype
 folders were removed). Committed as `6e7de95`.
 
-> Note (from earlier session): "Alt mulig midlertidig" — treat layout as
-> current/temporary; expect further direction.
-
 ## Features (current)
 
 - **Auto-process first**: runs the srt-processor pipeline via
@@ -43,13 +40,26 @@ folders were removed). Committed as `6e7de95`.
   **end** by 1 frame (default 40ms @ 25fps). `F` opens a frame-rate picker
   (23.976/24/25/29.97/30 fps). `I`/`O` set the start/end to the video's current
   playhead time.
-- **Move words across subtitles**: `P`/`Å` move the first word of the current
-  subtitle to the end of the previous; `Ø`/`Æ` move the last word to the start
-  of the next. Continuation dashes (`… –` / `– …`) are preserved/re-derived, so
-  no doubled or orphaned dashes.
-- **Command palette** (`⌘K`/`Ctrl+K`): searchable list of every action.
-- **Dummy data** auto-loads when nothing is persisted, so the page is populated
-  without loading a file.
+- **Move words across subtitles** (both directions): `P` moves the first word
+  of the current subtitle to the end of the previous; `Å` moves the last word
+  of the previous into the current; `Ø` moves the first word of the next into
+  the current; `Æ` moves the last word of the current to the start of the next.
+  Continuation dashes (`… –` / `– …`) are preserved/re-derived, so no doubled
+  or orphaned dashes.
+- **Frame-step with ⇧**: `Z`/`X`/`C`/`V` nudge ±1 frame; `⇧Z`/`⇧X`/`⇧C`/`⇧V`
+  nudge ±10 frames.
+- **Play controls**: `Space`/`Ctrl+Space` play/pause (seek to subtitle start);
+  `Ctrl+Shift+Space` (`playHere`) plays/pauses at the current playhead without
+  seeking.
+- **Command palette** (`⌘K`/`Ctrl+K`): searchable list of every action, each
+  showing its key shortcut.
+- **Empty start / resume prompt**: the editor boots empty (no dummy data). If a
+  previous session is persisted, a dismissible banner below the header asks
+  whether to load the last session (naming the video file used). Loading a
+  video records its filename (`videoName`) for that banner.
+- **Quicksheet sidebar**: collapsible shortcut panel floats to the right of the
+  editor column (`left: calc(50% + 622px)`), shown only on wide screens (≥1300px);
+  collapsed via `✕` or the `⌨ Shortcuts` tab. Collapse state persists.
 - **Load SRT / Load video** buttons + drag-and-drop. Download SRT exports the
   current subs.
 
@@ -60,15 +70,18 @@ folders were removed). Committed as `6e7de95`.
   truth shared with `srt-processor/`** — edit split logic here to affect both.
 - `srt-manual-editor/editor-core.js` — model + ops (`moveBreak`, `setBreakAt`,
   `split` (+dashes), `mergeNext`, `mergePrevious`, `moveWordToPrevious`,
-  `moveWordToNext` (dash-aware word transfer), `nudge`, `setBoundaryToCurrent`,
-  `remove`, `setText`, `undo`/`redo`, `playPause`, video sync, frame-step
-  (`frameStep`, `setFrameMs`), audio buffer, history persistence, `srtText`).
+  `moveWordFromPrevious`, `moveWordToNext`, `moveWordFromNext` (dash-aware word
+transfer), `nudge`, `setBoundaryToCurrent`, `remove`, `setText`, `undo`/`redo`,
+  `playPause`, `playHere`, video sync, frame-step (`frameStep`, `setFrameMs`),
+  audio buffer, history persistence, `videoName`/`setVideoName`/
+  `persistedVideoName`, `srtText`).
 - `srt-manual-editor/waveform.js` — decodes a video's audio to an `AudioBuffer`
   (`Waveform.decode`, with read-progress callback) and draws a zoomed window
   with subtitle-span markers (`Waveform.draw`). Peaks are computed per render,
   no large caches.
 - `srt-manual-editor/editor-shared.js` — file/video/drop/download/toast/keymap
-  wiring (plain-key handler skips ⌘/Ctrl/Alt combos), `seedDummy`,
+  wiring (plain-key handler skips ⌘/Ctrl/Alt combos), `renderLegend` (grouped
+  quicksheet), `bindLegendToggle` (collapsible sidebar, persisted),
   `makeFloating` (drag/move/resize, persisted rect).
 - `srt-manual-editor/app.js` — UI (list + word editor + palette).
 - `srt-manual-editor/editor.css` — styles incl. `.me-float-video`,
@@ -85,33 +98,38 @@ folders were removed). Committed as `6e7de95`.
 | `E` | Edit subtitle text (in place) |
 | `M` / `N` | Merge with next / previous subtitle |
 | `↑ / ↓` or `j / k` | Navigate subtitles |
-| `Space` | Play / pause video |
+| `Space` / `Ctrl+Space` | Play / pause video (seek to sub start) |
+| `Ctrl+Shift+Space` | Play / pause at current playhead (no seek) |
 | `⌘Z` / `⌘⇧Z` or `⌘Y` | Undo / redo |
 | `⌘K` (or `Ctrl+K`) | Command palette |
 | `[` / `]` `{` / `}` | Nudge start / end ±100 ms |
 | `Z` / `X` | Nudge start ±1 frame (frame-accurate) |
 | `C` / `V` | Nudge end ±1 frame (frame-accurate) |
+| `⇧Z` / `⇧X` / `⇧C` / `⇧V` | Nudge ±10 frames |
 | `I` / `O` | Set start / end to current video time |
-| `P` / `Å` | Move first word → previous subtitle |
-| `Ø` / `Æ` | Move last word → next subtitle |
+| `P` | Move first word of current → previous subtitle |
+| `Å` | Move last word of previous → current subtitle |
+| `Ø` | Move first word of next → current subtitle |
+| `Æ` | Move last word of current → next subtitle |
 | `F` | Frame-rate picker (sets the 1-frame step) |
 | `D` / `Delete` | Remove subtitle |
 
 ## Testing
 
 `npm test` (jsdom) loads `srt-manual-editor` and `srt-processor`, asserts the
-pages boot, dummy data + word chips render, load buttons open file pickers,
-split/merge/undo/redo round-trip, edit mode works, video seeks on selection,
-history push + restore works, split dashes are added only on mid-sentence
-continuations, and word moves across subtitle boundaries preserve dashes
-without doubling. Uses `getTextWidth` stub (visual width) + media/localStorage
-shims.
+pages boot, the editor starts empty (no dummy data), sample SRT + word chips
+render, load buttons open file pickers, split/merge/undo/redo round-trip, edit
+mode works, video seeks on selection, history push + restore works, split
+dashes are added only on mid-sentence continuations, and word moves across
+subtitle boundaries preserve dashes without doubling. Uses `getTextWidth` stub
+(visual width) + media/localStorage shims.
 
 ## Next steps (open questions / backlog)
 
 - [ ] **Confirm layout & interaction feel** in a real browser (list + big
       editor; floating video top-left may overlap on small screens — consider a
-      dock/close toggle).
+      dock/close toggle). Browser-test the quicksheet float/collapse, the
+      drag-resize + move + play of the floating video, and the resume banner.
 - [ ] **Drag-edit timing on the waveform**: frame-step keys + markers exist;
       adding draggable markers on the waveform strip would be a natural next
       step for re-timing.
@@ -126,5 +144,4 @@ shims.
 - [ ] **Undo also recorded in history**: undo/redo call `pushHistory`, so they
       add history entries — confirm that's the desired Back/Forward behavior.
 - [ ] Home page link exists; consider adding the Manual Editor description on
-  the suite home. Browser-test the drag-resize + move + play for the floating
-  video.
+  the suite home.

@@ -59,6 +59,7 @@
                 videoEl.src = url;
                 videoEl.controls = true;
                 SrtEditor.setVideo(videoEl);
+                SrtEditor.setVideoName(f.name);
                 shell.onVideoLoaded && shell.onVideoLoaded(videoEl);
                 decodeWaveform(f);
             }
@@ -71,7 +72,7 @@
             const f = e.dataTransfer.files && e.dataTransfer.files[0];
             if (f) {
                 if (f.name.toLowerCase().endsWith('.srt') || f.type.startsWith('text/')) readSrt(f);
-                else { videoEl.src = URL.createObjectURL(f); videoEl.controls = true; SrtEditor.setVideo(videoEl); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); decodeWaveform(f); }
+                else { videoEl.src = URL.createObjectURL(f); videoEl.controls = true; SrtEditor.setVideo(videoEl); SrtEditor.setVideoName(f.name); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); decodeWaveform(f); }
             }
         });
 
@@ -143,6 +144,14 @@
             // Ignore when typing in inputs/textareas
             const t = e.target;
             if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+            // Ctrl+Space also toggles play/pause (in addition to plain Space);
+            // Ctrl+Shift+Space plays/pauses without seeking to the subtitle start.
+            if (e.ctrlKey && !e.metaKey && (e.key === ' ' || e.code === 'Space')) {
+                e.preventDefault();
+                if (e.shiftKey && typeof SrtEditor.playHere === 'function') SrtEditor.playHere();
+                else if (typeof SrtEditor.playPause === 'function') SrtEditor.playPause();
+                return;
+            }
             // Let ⌘/Ctrl+key combos (⌘Z undo, ⌘K palette, ⌘C copy…) be handled
             // by higher-level handlers, not the plain-key map.
             if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -155,63 +164,42 @@
         });
     };
 
-    // ── Key legend ───────────────────────────────────────────────────────────
-    shell.renderLegend = (id, pairs) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.innerHTML = pairs.map(([k, d]) =>
-            `<span class="kbd"><kbd>${shell.escapeHtml(k)}</kbd> ${shell.escapeHtml(d)}</span>`
-        ).join('');
+    // ── Key legend (quicksheet) ───────────────────────────────────────────────
+    // Accepts an array of either [key, desc] pairs or { title, keys: [[k,d]…] }
+    // groups, rendered as labelled clusters for easier scanning. The legend
+    // lives in a collapsible right-hand sidebar (see #legend / #legendBody).
+    shell.renderLegend = (id, groups) => {
+        const body = document.getElementById(id);
+        if (!body) return;
+        body.innerHTML = groups.map(g => {
+            const pairs = Array.isArray(g) ? g : g.keys;
+            const html = pairs.map(([k, d]) =>
+                `<span class="kbd"><kbd>${shell.escapeHtml(k)}</kbd> ${shell.escapeHtml(d)}</span>`
+            ).join('');
+            return Array.isArray(g)
+                ? html
+                : `<div class="legend-group"><span class="legend-title">${shell.escapeHtml(g.title)}</span>${html}</div>`;
+        }).join('');
     };
-
-    // ── Dummy data ───────────────────────────────────────────────────────────
-    // Seeds the editor with a demo SRT so prototypes show content with no file
-    // load. Includes long lines, two-line splits, comma continuations and short
-    // entries to exercise every feature.
-    shell.seedDummy = (showToast) => {
-        if (SrtEditor.count() > 0) return;
-        const dummy = `1
-00:00:01,000 --> 00:00:04,000
-As children, we grow up in a constantly changing world
-
-2
-00:00:04,500 --> 00:00:07,500
-A world with many problems and a great deal of uncertainty about the future
-
-3
-00:00:08,000 --> 00:00:11,000
-It is easy to feel lost and overwhelmed by everything happening around us
-
-4
-00:00:11,500 --> 00:00:14,500
-We must not forget, the stories we tell ourselves shape how we live
-
-5
-00:00:15,000 --> 00:00:16,000
-This one is far too short
-
-6
-00:00:16,500 --> 00:00:19,500
-Let me think about what to say next for this longer caption text
-
-7
-00:00:20,000 --> 00:00:23,000
-A world that changes every single day, and nobody knows exactly what comes after
-
-8
-00:00:23,500 --> 00:00:26,500
-But that is exactly why we must hold on to the things we believe in
-
-9
-00:00:27,000 --> 00:00:30,000
-And keep moving forward step by step no matter how difficult it seems
-
-10
-00:00:30,500 --> 00:00:33,500
-In the end it is not the loud voices that matter most but the quiet ones that last
-`;
-        const count = SrtEditor.loadSRT(dummy, 'dummy_subtitles');
-        if (showToast) shell.toast(`Demo data loaded — ${count} subtitles (auto-processed)`);
+    // Collapse / expand the quicksheet sidebar. Open by default when the screen
+    // is wide enough (CSS controls base visibility); the toggle adds/removes a
+    // "collapsed" class and persists the choice.
+    shell.bindLegendToggle = (toggleId, closeId, legendId, storageKey) => {
+        const aside = document.getElementById(legendId);
+        const toggle = document.getElementById(toggleId);
+        const close = document.getElementById(closeId);
+        if (!aside) return;
+        const KEY = storageKey || 'srt-manual-editor-legend-collapsed';
+        let collapsed = false;
+        try { collapsed = window.localStorage.getItem(KEY) === '1'; } catch (e) {}
+        const apply = () => {
+            aside.classList.toggle('me-collapsed', collapsed);
+            toggle && toggle.classList.toggle('me-legend-open', collapsed);
+        };
+        apply();
+        if (toggle) toggle.addEventListener('click', () => { collapsed = !collapsed; apply(); save(); });
+        if (close) close.addEventListener('click', () => { collapsed = true; apply(); save(); });
+        function save() { try { window.localStorage.setItem(KEY, collapsed ? '1' : '0'); } catch (e) {} }
     };
 
     // ── Draggable + resizable floating element ─────────────────────────────────

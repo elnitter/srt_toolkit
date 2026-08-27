@@ -119,7 +119,27 @@ async function testManualEditor() {
     await loadPage('srt-manual-editor/index.html', ({ window, errors }) => {
         assert.strictEqual(typeof window.SrtEditor, 'object', 'SrtEditor global');
         assert.strictEqual(typeof window.SrtShell, 'object', 'SrtShell global');
-        assert.ok(window.SrtEditor.count() > 0, `dummy subtitles loaded (got ${window.SrtEditor.count()})`);
+        // No dummy data on boot; the editor starts empty. Load sample SRT so the
+        // rest of the smoke assertions have content to operate on.
+        assert.strictEqual(window.SrtEditor.count(), 0, 'editor starts empty (no dummy data)');
+        const sample = `1
+00:00:01,000 --> 00:00:04,000
+As children, we grow up in a constantly changing world
+
+2
+00:00:04,500 --> 00:00:07,500
+A world with many problems and a great deal of uncertainty about the future
+
+3
+00:00:08,000 --> 00:00:11,000
+It is easy to feel lost and overwhelmed by everything happening around us
+
+4
+00:00:15,000 --> 00:00:16,000
+This one is far too short
+`;
+        window.SrtEditor.loadSRT(sample, 'sample');
+        assert.ok(window.SrtEditor.count() > 0, `sample subtitles loaded (got ${window.SrtEditor.count()})`);
         const doc = window.document;
         assert.strictEqual(doc.querySelectorAll('.me-list-item').length, window.SrtEditor.count(), 'list rows rendered');
         const words = doc.querySelectorAll('.me-word');

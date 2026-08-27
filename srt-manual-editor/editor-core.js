@@ -22,6 +22,7 @@
         audioBuffer: null,
         frameMs: 40,            // 1 frame at 25 fps
         timingTarget: 'start',  // which boundary the frame-step keys move
+        videoName: '',          // last loaded video file name (for resume prompt)
     };
 
     // Undo/redo stacks — snapshots of { subs, active }. Cap to bound memory.
@@ -105,6 +106,7 @@
             raw: state.originalRaw,
             frameMs: state.frameMs,
             target: state.timingTarget,
+            vn: state.videoName,
         });
     }
     function deserializeState(str) {
@@ -119,6 +121,7 @@
             if (typeof d.raw === 'string') state.originalRaw = d.raw;
             if (typeof d.frameMs === 'number' && d.frameMs > 0) state.frameMs = d.frameMs;
             if (d.target === 'start' || d.target === 'end') state.timingTarget = d.target;
+            if (typeof d.vn === 'string') state.videoName = d.vn;
             return true;
         } catch (e) { return null; }
     }
@@ -179,6 +182,18 @@
         return false;
     };
 
+    // Whether a previous session exists, and the video file name used ('' if
+    // none was loaded, null if no persisted session at all).
+    editor.persistedVideoName = function () {
+        try {
+            const saved = window.localStorage.getItem(STORAGE_KEY);
+            if (!saved) return null;
+            const d = JSON.parse(saved);
+            if (!Array.isArray(d.subs) || !d.subs.length) return null;
+            return (typeof d.vn === 'string' && d.vn) ? d.vn : '';
+        } catch (e) { return null; }
+    };
+
     editor.on = (handlers) => { cb = Object.assign({}, cb, handlers || {}); };
 
     // ── Loading ──────────────────────────────────────────────────────────────
@@ -212,6 +227,11 @@
         state.videoEl = el;
         if (el) startLoop();
     };
+    editor.setVideoName = function (name) {
+        state.videoName = name || '';
+        try { window.localStorage.setItem(STORAGE_KEY, serializeState()); } catch (e) {}
+    };
+    editor.videoName = () => state.videoName;
 
     // ── Waveform / frame stepping ───────────────────────────────────────────
     editor.audioBuffer = () => state.audioBuffer;
@@ -230,11 +250,12 @@
     editor.refreshWave = refreshWave;
     // Nudge a specific boundary (start or end) by one frame.
     //   which: 'start' | 'end'   dir: -1 earlier, +1 later
-    editor.frameStep = function (which, dir) {
+    editor.frameStep = function (which, dir, frames) {
         if (state.active < 0) return;
         if (which !== 'start' && which !== 'end') which = 'start';
         state.timingTarget = which;
-        editor.nudge(which, (dir < 0 ? -1 : 1) * state.frameMs);
+        const n = frames || 1;
+        editor.nudge(which, (dir < 0 ? -1 : 1) * n * state.frameMs);
     };
     // Set the active boundary to the video's current playhead time.
     //   which: 'start' | 'end'
@@ -454,6 +475,44 @@
         pushHistory();
     };
 
+    // Move the LAST word of the PREVIOUS subtitle to the START of the current.
+    editor.moveWordFromPrevious = function () {
+        const i = state.active;
+        if (i <= 0) { toast('No previous subtitle'); return; }
+        const p = state.subs[i - 1], a = state.subs[i];
+        if (realWordCount(p) < 2) { toast('Need ≥ 2 words to move one from the previous'); return; }
+        commit();
+        const pWords = stripTrailingDashes([...p.line1, ...p.line2]);
+        const word = pWords.pop();
+        setLines(p, pWords);
+        const aWords = stripLeadingDashes([...a.line1, ...a.line2]);
+        aWords.unshift(word);
+        setLines(a, aWords);
+        ensureBoundaryDash(p, a);
+        toast('Moved last word from previous subtitle');
+        refreshAll();
+        pushHistory();
+    };
+
+    // Move the FIRST word of the NEXT subtitle to the END of the current.
+    editor.moveWordFromNext = function () {
+        const i = state.active;
+        if (i < 0 || i >= state.subs.length - 1) { toast('No next subtitle'); return; }
+        const a = state.subs[i], b = state.subs[i + 1];
+        if (realWordCount(b) < 2) { toast('Need ≥ 2 words to move one from the next'); return; }
+        commit();
+        const bWords = stripLeadingDashes([...b.line1, ...b.line2]);
+        const word = bWords.shift();
+        setLines(b, bWords);
+        const aWords = stripTrailingDashes([...a.line1, ...a.line2]);
+        aWords.push(word);
+        setLines(a, aWords);
+        ensureBoundaryDash(a, b);
+        toast('Moved first word from next subtitle');
+        refreshAll();
+        pushHistory();
+    };
+
     // Move the LAST word of the current subtitle to the START of the next.
     editor.moveWordToNext = function () {
         const i = state.active;
@@ -546,6 +605,13 @@
         } else {
             state.videoEl.pause();
         }
+    };
+    // Play / pause WITHOUT seeking to the subtitle start — resumes wherever the
+    // playhead currently is (Ctrl+Shift+Space).
+    editor.playHere = function () {
+        if (!state.videoEl) { toast('Load a video first'); return; }
+        if (state.videoEl.paused) state.videoEl.play();
+        else state.videoEl.pause();
     };
     editor.seekTo = function (i) { editor.setActive(i); };
 

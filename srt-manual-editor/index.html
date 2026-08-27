@@ -24,7 +24,12 @@
             <span class="me-count" id="count"></span>
             <button class="me-btn me-primary me-dl" id="downloadBtn">↓ Download SRT</button>
         </div>
-        <div class="me-legend" id="legend" style="margin:10px 0 0"></div>
+    </div>
+
+    <div class="me-resume hidden" id="resumeBanner">
+        <span class="me-resume-msg" id="resumeMsg"></span>
+        <button class="me-btn me-primary" id="resumeLoad">Load last session</button>
+        <button class="me-btn" id="resumeDismiss">Not now</button>
     </div>
 
     <div class="me-main">
@@ -80,6 +85,16 @@
             <div class="me-fr-list" id="frList"></div>
         </div>
     </div>
+
+    <!-- Quicksheet: collapsible sidebar, to the right of the editor -->
+    <aside class="me-legend" id="legend">
+        <div class="me-legend-head">
+            <span class="me-legend-title">Shortcuts</span>
+            <button class="me-legend-close" id="legendClose" title="Hide shortcuts">✕</button>
+        </div>
+        <div class="me-legend-body" id="legendBody"></div>
+    </aside>
+    <button class="me-legend-toggle" id="legendToggle" title="Show shortcuts">⌨ Shortcuts</button>
 
     <div class="me-toast" id="toast"></div>
 

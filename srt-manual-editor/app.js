@@ -124,33 +124,40 @@
 
     // ── Command palette (from v5) ────────────────────────────────────────────
     const COMMANDS = [
-        { label: 'Next subtitle', fn: () => SrtEditor.next() },
-        { label: 'Previous subtitle', fn: () => SrtEditor.prev() },
-        { label: 'Move break point right (word by word)', fn: () => SrtEditor.moveBreak(1) },
-        { label: 'Move break point left (word by word)', fn: () => SrtEditor.moveBreak(-1) },
-        { label: 'Split here into two subtitles', fn: () => SrtEditor.split() },
-        { label: 'Merge with next subtitle', fn: () => SrtEditor.mergeNext() },
-        { label: 'Merge with previous subtitle', fn: () => SrtEditor.mergePrevious() },
-        { label: 'Move first word to previous subtitle', fn: () => SrtEditor.moveWordToPrevious() },
-        { label: 'Move last word to next subtitle', fn: () => SrtEditor.moveWordToNext() },
-        { label: 'Delete subtitle', fn: () => SrtEditor.remove() },
-        { label: 'Play / pause video', fn: () => SrtEditor.playPause() },
-        { label: 'Nudge start earlier (-100ms)', fn: () => SrtEditor.nudge('start', -100) },
-        { label: 'Nudge start later (+100ms)', fn: () => SrtEditor.nudge('start', 100) },
-        { label: 'Nudge end earlier (-100ms)', fn: () => SrtEditor.nudge('end', -100) },
-        { label: 'Nudge end later (+100ms)', fn: () => SrtEditor.nudge('end', 100) },
-        { label: 'Nudge start earlier (1 frame)', fn: () => SrtEditor.frameStep('start', -1) },
-        { label: 'Nudge start later (1 frame)', fn: () => SrtEditor.frameStep('start', 1) },
-        { label: 'Nudge end earlier (1 frame)', fn: () => SrtEditor.frameStep('end', -1) },
-        { label: 'Nudge end later (1 frame)', fn: () => SrtEditor.frameStep('end', 1) },
-        { label: 'Set start to current video time', fn: () => SrtEditor.setBoundaryToCurrent('start') },
-        { label: 'Set end to current video time', fn: () => SrtEditor.setBoundaryToCurrent('end') },
-        { label: 'Frame rate…', fn: () => openFrameRate() },
+        { label: 'Next subtitle', keys: ['↓', 'J'], fn: () => SrtEditor.next() },
+        { label: 'Previous subtitle', keys: ['↑', 'K'], fn: () => SrtEditor.prev() },
+        { label: 'Move break point right (word by word)', keys: ['→'], fn: () => SrtEditor.moveBreak(1) },
+        { label: 'Move break point left (word by word)', keys: ['←'], fn: () => SrtEditor.moveBreak(-1) },
+        { label: 'Split here into two subtitles', keys: ['Enter', 'S'], fn: () => SrtEditor.split() },
+        { label: 'Merge with next subtitle', keys: ['M'], fn: () => SrtEditor.mergeNext() },
+        { label: 'Merge with previous subtitle', keys: ['N'], fn: () => SrtEditor.mergePrevious() },
+        { label: 'Move first word to previous subtitle', keys: ['P'], fn: () => SrtEditor.moveWordToPrevious() },
+        { label: 'Move last word from previous subtitle', keys: ['Å'], fn: () => SrtEditor.moveWordFromPrevious() },
+        { label: 'Move last word to next subtitle', keys: ['Æ'], fn: () => SrtEditor.moveWordToNext() },
+        { label: 'Move first word from next subtitle', keys: ['Ø'], fn: () => SrtEditor.moveWordFromNext() },
+        { label: 'Delete subtitle', keys: ['D', 'Delete'], fn: () => SrtEditor.remove() },
+        { label: 'Play / pause video', keys: ['Space', 'Ctrl+Space'], fn: () => SrtEditor.playPause() },
+        { label: 'Play / pause here (no seek)', keys: ['Ctrl+Shift+Space'], fn: () => SrtEditor.playHere() },
+        { label: 'Nudge start earlier (-100ms)', keys: ['['], fn: () => SrtEditor.nudge('start', -100) },
+        { label: 'Nudge start later (+100ms)', keys: ['{'], fn: () => SrtEditor.nudge('start', 100) },
+        { label: 'Nudge end earlier (-100ms)', keys: [']'], fn: () => SrtEditor.nudge('end', -100) },
+        { label: 'Nudge end later (+100ms)', keys: ['}'], fn: () => SrtEditor.nudge('end', 100) },
+        { label: 'Nudge start earlier (1 frame)', keys: ['Z'], fn: () => SrtEditor.frameStep('start', -1) },
+        { label: 'Nudge start later (1 frame)', keys: ['X'], fn: () => SrtEditor.frameStep('start', 1) },
+        { label: 'Nudge end earlier (1 frame)', keys: ['C'], fn: () => SrtEditor.frameStep('end', -1) },
+        { label: 'Nudge end later (1 frame)', keys: ['V'], fn: () => SrtEditor.frameStep('end', 1) },
+        { label: 'Nudge start earlier (10 frames)', keys: ['⇧Z'], fn: () => SrtEditor.frameStep('start', -1, 10) },
+        { label: 'Nudge start later (10 frames)', keys: ['⇧X'], fn: () => SrtEditor.frameStep('start', 1, 10) },
+        { label: 'Nudge end earlier (10 frames)', keys: ['⇧C'], fn: () => SrtEditor.frameStep('end', -1, 10) },
+        { label: 'Nudge end later (10 frames)', keys: ['⇧V'], fn: () => SrtEditor.frameStep('end', 1, 10) },
+        { label: 'Set start to current video time', keys: ['I'], fn: () => SrtEditor.setBoundaryToCurrent('start') },
+        { label: 'Set end to current video time', keys: ['O'], fn: () => SrtEditor.setBoundaryToCurrent('end') },
+        { label: 'Frame rate…', keys: ['F'], fn: () => openFrameRate() },
         { label: 'Go to first subtitle', fn: () => SrtEditor.setActive(0) },
         { label: 'Go to last subtitle', fn: () => SrtEditor.setActive(SrtEditor.count() - 1) },
-        { label: 'Edit subtitle text', fn: () => SrtEditor.enterEdit() },
-        { label: 'Undo', fn: () => SrtEditor.undo() },
-        { label: 'Redo', fn: () => SrtEditor.redo() },
+        { label: 'Edit subtitle text', keys: ['E'], fn: () => SrtEditor.enterEdit() },
+        { label: 'Undo', keys: ['⌘Z'], fn: () => SrtEditor.undo() },
+        { label: 'Redo', keys: ['⌘⇧Z', '⌘Y'], fn: () => SrtEditor.redo() },
         { label: 'Download SRT', fn: () => document.getElementById('downloadBtn').click() },
     ];
 
@@ -171,7 +178,8 @@
         items.forEach((c, i) => {
             const row = document.createElement('div');
             row.className = 'me-pal-item' + (i === palSel ? ' me-active' : '');
-            row.innerHTML = `<span class="me-pal-label">${SrtShell.escapeHtml(c.label)}</span>`;
+            row.innerHTML = `<span class="me-pal-label">${SrtShell.escapeHtml(c.label)}</span>` +
+            (c.keys ? `<span class="me-pal-keys">${c.keys.map(k => `<kbd>${SrtShell.escapeHtml(k)}</kbd>`).join('')}</span>` : '');
             row.onclick = () => { c.fn(); closePalette(); };
             list.appendChild(row);
         });
@@ -236,13 +244,26 @@
     // Floating video: drag the corner to resize, drag elsewhere to move.
     SrtShell.makeFloating('floatVideo', 'floatVideoHandle');
 
-    SrtShell.renderLegend('legend', [
-        ['← / →', 'move break point'], ['click word', 'split there'], ['Enter', 'split subtitle'],
-        ['E', 'edit text'], ['M / N', 'merge next / prev'], ['Space', 'play / pause'],
-        ['Z / X', 'nudge start ±1 frame'], ['C / V', 'nudge end ±1 frame'], ['F', 'frame rate'],
-        ['P / Å', 'move first word → prev sub'], ['Ø / Æ', 'move last word → next sub'],
-        ['I / O', 'set start/end to video time'], ['D / Del', 'remove subtitle'], ['⌘Z / ⌘⇧Z', 'undo / redo'], ['⌘K', 'all commands'],
+    SrtShell.renderLegend('legendBody', [
+        { title: 'Navigate', keys: [
+            ['← / →', 'move break point'], ['↓ / ↑ or J / K', 'next / prev subtitle'],
+            ['Enter / S', 'split subtitle'],
+        ]},
+        { title: 'Edit', keys: [
+            ['E', 'edit text'], ['M / N', 'merge next / prev'],
+            ['P / Å', 'move word to/from prev'], ['Ø / Æ', 'move word to/from next'],
+        ]},
+        { title: 'Timing', keys: [
+            ['I / O', 'set start/end to video time'],
+            ['Z / X', 'nudge start ±1 frame'], ['C / V', 'nudge end ±1 frame'],
+            ['⇧Z/X/C/V', 'nudge ±10 frames'],
+            ['Ctrl+Shift+Space', 'play / pause here'],
+        ]},
+        { title: 'Global', keys: [
+            ['⌘Z / ⌘⇧Z', 'undo / redo'], ['⌘K', 'all commands'],
+        ]},
     ]);
+    SrtShell.bindLegendToggle('legendToggle', 'legendClose', 'legend');
 
     SrtShell.bindKeys({
         'ArrowDown': () => SrtEditor.next(),
@@ -256,8 +277,8 @@
         'm': 'mergeNext',
         'n': 'mergePrevious',
         'p': () => SrtEditor.moveWordToPrevious(),
-        'å': () => SrtEditor.moveWordToPrevious(),
-        'ø': () => SrtEditor.moveWordToNext(),
+        'å': () => SrtEditor.moveWordFromPrevious(),
+        'ø': () => SrtEditor.moveWordFromNext(),
         'æ': () => SrtEditor.moveWordToNext(),
         's': 'split',
         'e': () => SrtEditor.enterEdit(),
@@ -269,6 +290,10 @@
         'x': () => SrtEditor.frameStep('start', 1),
         'c': () => SrtEditor.frameStep('end', -1),
         'v': () => SrtEditor.frameStep('end', 1),
+        'Z': () => SrtEditor.frameStep('start', -1, 10),
+        'X': () => SrtEditor.frameStep('start', 1, 10),
+        'C': () => SrtEditor.frameStep('end', -1, 10),
+        'V': () => SrtEditor.frameStep('end', 1, 10),
         'f': () => openFrameRate(),
         ']': () => SrtEditor.nudge('end', -100),
         '[': () => SrtEditor.nudge('start', -100),
@@ -296,9 +321,19 @@
 
     renderList();
     renderSelect();
-    // Restore a previous session from browser history/localStorage if present,
-    // otherwise seed demo data.
-    if (!SrtEditor.restorePersisted?.()) {
-        SrtShell.seedDummy(true);
+    // On boot, default to starting a new session (editor starts empty). If a
+    // previous session exists, show a dismissible banner below the header asking
+    // whether to load it (naming the video file used) — but don't block.
+    const savedVideo = SrtEditor.persistedVideoName?.();
+    if (savedVideo !== null && savedVideo !== undefined) {
+        const banner = $('resumeBanner');
+        banner.classList.remove('hidden');
+        const vn = savedVideo ? ` <span class="me-resume-video">${SrtShell.escapeHtml(savedVideo)}</span>` : 'the same subtitles';
+        $('resumeMsg').innerHTML = `Do you want to load the last session, where you used${vn}?`;
+        $('resumeLoad').onclick = () => {
+            SrtEditor.restorePersisted();
+            banner.classList.add('hidden');
+        };
+        $('resumeDismiss').onclick = () => banner.classList.add('hidden');
     }
 })();

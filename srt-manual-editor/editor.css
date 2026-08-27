@@ -48,26 +48,68 @@
     text-align: center;
 }
 
-/* Key legend */
+/* Key legend — collapsible quicksheet, floats just right of the editor column */
 .me-legend {
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 9px 12px;
-    display: flex; flex-wrap: wrap; gap: 6px 16px;
-    margin: 12px 0 16px;
+    position: fixed; top: 78px; z-index: 35;
+    /* The wide-layout is a centered 1220px container with a 240px list + editor
+       (editor spans 240px..1220px). Anchor the sheet to the right of the editor. */
+    left: calc(50% + 622px); right: auto;
+    width: 300px; max-height: calc(100vh - 100px);
+    background: var(--surface); border: 1.5px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+    display: none; flex-direction: column; overflow: hidden;
     font-size: 0.78rem; color: var(--text-muted);
+    transition: transform .18s ease, opacity .18s ease;
 }
+.me-legend-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+}
+.me-legend-title {
+    font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--text-dim);
+}
+.me-legend-close {
+    background: none; border: none; cursor: pointer; font-size: 0.9rem;
+    color: var(--text-muted); line-height: 1; padding: 2px 4px;
+}
+.me-legend-close:hover { color: var(--primary); }
+.me-legend-body { padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+/* Only show the quicksheet when there's room to the right of the main view. */
+@media (min-width: 1300px) { .me-legend { display: flex; } }
+/* Collapsed: slide it off to the left (over the editor) and dim it. */
+.me-legend.me-collapsed { transform: translateX(calc(-100% - 14px)); opacity: 0; pointer-events: none; }
+.me-legend-toggle {
+    position: fixed; top: 78px; z-index: 36;
+    left: calc(50% + 610px); right: auto;
+    border: 1.5px solid var(--border); border-left: none;
+    background: var(--surface); color: var(--text);
+    font-size: 0.72rem; font-weight: 600; cursor: pointer;
+    padding: 8px 10px; border-radius: 0 8px 8px 0;
+    box-shadow: var(--shadow);
+    display: none;
+}
+/* Show the toggle only on wide screens, and only while the sheet is collapsed. */
+@media (min-width: 1300px) {
+    .me-legend:not(.me-collapsed) ~ .me-legend-toggle { display: none; }
+    .me-legend.me-collapsed ~ .me-legend-toggle { display: block; }
+}
+.me-legend-toggle:hover { color: var(--primary); border-color: var(--primary); }
 .me-legend .kbd { display: inline-flex; align-items: center; gap: 5px; }
 .me-legend kbd {
     font-family: 'SF Mono', ui-monospace, monospace;
-    background: var(--surface);
+    background: var(--surface-2);
     border: 1px solid var(--border-strong);
     border-bottom-width: 2px;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     color: var(--text);
+}
+.legend-group { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.legend-title {
+    display: block; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--text-dim);
 }
 
 /* Toast */
@@ -179,6 +221,17 @@
 .me-pal-item.me-active { background: var(--primary-light); }
 .me-pal-item .me-pal-key { font-family: 'SF Mono', monospace; color: var(--primary); font-size: 0.72rem; min-width: 60px; }
 .me-pal-item .me-pal-label { flex: 1; }
+.me-pal-item .me-pal-keys { display: flex; gap: 4px; }
+.me-pal-item .me-pal-keys kbd {
+    font-family: 'SF Mono', monospace; font-size: 0.7rem; color: var(--primary);
+    background: var(--primary-light); border: 1px solid var(--border); border-radius: 4px;
+    padding: 1px 5px; white-space: nowrap;
+}
+.legend-group { margin-bottom: 8px; }
+.legend-title {
+    display: block; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--text-dim); margin-bottom: 4px;
+}
 
 /* generic utility */
 .me-fill { flex: 1; min-width: 0; }
@@ -337,6 +390,16 @@
     align-items: baseline; font-size: 0.82rem;
 }
 .me-fr-item:last-child { border-bottom: none; }
+
+/* ── Resume last-session banner (below the header) ──────────────────────── */
+.me-resume {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: var(--primary-light); border: 1.5px solid var(--primary);
+    border-radius: var(--radius); padding: 10px 14px;
+    margin-bottom: 16px; font-size: 0.85rem; color: var(--text);
+}
+.me-resume .me-resume-msg { flex: 1; min-width: 0; }
+.me-resume .me-resume-video { font-weight: 700; }
 .me-fr-item:hover { background: var(--primary-light); }
 .me-fr-item.me-active { background: var(--primary-light); color: var(--primary); font-weight: 700; }
 .me-fr-ms { font-family: 'SF Mono', monospace; font-size: 0.7rem; color: var(--text-muted); }
