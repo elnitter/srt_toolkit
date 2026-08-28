@@ -66,6 +66,11 @@
         const active = SrtEditor.activeIndex();
         const list = $('list');
         list.innerHTML = '';
+        if (!subs.length) {
+            list.innerHTML = '<div class="me-list-empty">No subtitles</div>';
+            $('count').textContent = '0 subtitles';
+            return;
+        }
         subs.forEach((s, i) => {
             const row = document.createElement('div');
             row.className = 'me-list-item' + (i === active ? ' me-active' : '');
@@ -78,6 +83,24 @@
         const el = list.children[active];
         if (el) el.scrollIntoView({ block: 'nearest' });
         $('count').textContent = `${subs.length} subtitles`;
+        updateToolbarLabels();
+    }
+
+    // Reflect loaded files on the toolbar buttons: "Load X…" when nothing is
+    // loaded, "Replace X… <name>" when a file is present.
+    function updateToolbarLabels() {
+        const hasSrt = (SrtEditor.subs() || []).length > 0;
+        const srtBtn = $('loadSrtBtn'), srtName = $('srtName');
+        srtBtn.textContent = hasSrt ? 'Replace SRT…' : 'Load SRT…';
+        if (srtName) srtName.classList.toggle('me-has', hasSrt);
+
+        const hasVid = !!SrtEditor.videoName();
+        const vidBtn = $('loadVideoBtn'), vidName = $('videoName');
+        vidBtn.textContent = hasVid ? 'Replace video…' : 'Load video…';
+        if (vidName) {
+            vidName.textContent = hasVid ? 'Last selected video: ' + SrtEditor.videoName() : '';
+            vidName.classList.toggle('me-has', hasVid);
+        }
     }
 
     // ── Zoomed waveform strip (verified via audio peaks) ────────────────────
@@ -121,6 +144,18 @@
     }
 
     window.addEventListener('resize', () => SrtEditor.refreshWave());
+
+    // Keep the quicksheet's top edge level with the main subtitle display top.
+    function alignLegend() {
+        const editor = document.querySelector('.me-editor');
+        const legend = $('legend');
+        const toggle = $('legendToggle');
+        if (!editor || !legend) return;
+        const top = Math.round(editor.getBoundingClientRect().top + window.scrollY);
+        legend.style.top = top + 'px';
+        if (toggle) toggle.style.top = top + 'px';
+    }
+    window.addEventListener('resize', alignLegend);
 
     // ── Command palette (from v5) ────────────────────────────────────────────
     const COMMANDS = [
@@ -241,6 +276,7 @@
         srtInput: 'srtInput', videoInput: 'videoInput', srtBtn: 'loadSrtBtn', videoBtn: 'loadVideoBtn',
         videoEl: 'video', downloadId: 'downloadBtn', toastId: 'toast',
     });
+    SrtShell.onVideoNameChanged = updateToolbarLabels;
     // Floating video: drag the corner to resize, drag elsewhere to move.
     SrtShell.makeFloating('floatVideo', 'floatVideoHandle');
 
@@ -321,6 +357,8 @@
 
     renderList();
     renderSelect();
+    alignLegend();
+    updateToolbarLabels();
     // On boot, default to starting a new session (editor starts empty). If a
     // previous session exists, show a dismissible banner below the header asking
     // whether to load it (naming the video file used) — but don't block.
@@ -333,7 +371,9 @@
         $('resumeLoad').onclick = () => {
             SrtEditor.restorePersisted();
             banner.classList.add('hidden');
+            alignLegend();
+            updateToolbarLabels();
         };
-        $('resumeDismiss').onclick = () => banner.classList.add('hidden');
+        $('resumeDismiss').onclick = () => { banner.classList.add('hidden'); alignLegend(); };
     }
 })();

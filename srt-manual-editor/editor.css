@@ -30,6 +30,11 @@
 .me-btn.me-primary:hover { background: var(--primary-dark); }
 .me-count { color: var(--text-muted); font-size: 0.82rem; font-weight: 600; }
 .me-dl { margin-left: auto; }
+.me-file-name {
+    color: var(--text-muted); font-size: 0.75rem; font-weight: 600;
+    font-family: 'SF Mono', monospace; font-style: italic;
+}
+.me-file-name.me-has { color: var(--primary); }
 
 /* Video */
 .me-video-wrap {
@@ -130,6 +135,10 @@
     background: var(--surface); border: 1.5px solid var(--border);
     border-radius: var(--radius); box-shadow: var(--shadow);
     max-height: 60vh; overflow-y: auto;
+}
+.me-list-empty {
+    padding: 18px 12px; text-align: center;
+    color: var(--text-muted); font-style: italic; font-size: 0.85rem;
 }
 .me-list-item {
     padding: 8px 12px; border-bottom: 1px solid var(--border);
@@ -394,12 +403,14 @@
 /* ── Resume last-session banner (below the header) ──────────────────────── */
 .me-resume {
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-    background: var(--primary-light); border: 1.5px solid var(--primary);
+    background: var(--surface-2); border: 1.5px solid var(--warning-border);
     border-radius: var(--radius); padding: 10px 14px;
-    margin-bottom: 16px; font-size: 0.85rem; color: var(--text);
+    margin-bottom: 16px; font-size: 0.85rem; color: var(--warning-text);
+    width: 50%;
+    margin-left: auto; margin-right: auto;
 }
 .me-resume .me-resume-msg { flex: 1; min-width: 0; }
-.me-resume .me-resume-video { font-weight: 700; }
+.me-resume .me-resume-video { font-weight: 700; color: var(--text); }
 .me-fr-item:hover { background: var(--primary-light); }
 .me-fr-item.me-active { background: var(--primary-light); color: var(--primary); font-weight: 700; }
 .me-fr-ms { font-family: 'SF Mono', monospace; font-size: 0.7rem; color: var(--text-muted); }

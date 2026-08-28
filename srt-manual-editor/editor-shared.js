@@ -61,6 +61,7 @@
                 SrtEditor.setVideo(videoEl);
                 SrtEditor.setVideoName(f.name);
                 shell.onVideoLoaded && shell.onVideoLoaded(videoEl);
+                shell.onVideoNameChanged && shell.onVideoNameChanged();
                 decodeWaveform(f);
             }
         });
@@ -72,7 +73,7 @@
             const f = e.dataTransfer.files && e.dataTransfer.files[0];
             if (f) {
                 if (f.name.toLowerCase().endsWith('.srt') || f.type.startsWith('text/')) readSrt(f);
-                else { videoEl.src = URL.createObjectURL(f); videoEl.controls = true; SrtEditor.setVideo(videoEl); SrtEditor.setVideoName(f.name); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); decodeWaveform(f); }
+                else { videoEl.src = URL.createObjectURL(f); videoEl.controls = true; SrtEditor.setVideo(videoEl); SrtEditor.setVideoName(f.name); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); shell.onVideoNameChanged && shell.onVideoNameChanged(); decodeWaveform(f); }
             }
         });
 

@@ -15,21 +15,23 @@
     </div>
     <h1>SRT Manual Editor</h1>
 
-    <div class="me-toolbar">
-        <div class="me-toolbar-row">
-            <button class="me-btn me-primary" id="loadSrtBtn">Load SRT…</button>
-            <input type="file" id="srtInput" accept=".srt,.txt" class="hidden">
-            <button class="me-btn" id="loadVideoBtn">Load video…</button>
-            <input type="file" id="videoInput" accept="video/*" class="hidden">
-            <span class="me-count" id="count"></span>
-            <button class="me-btn me-primary me-dl" id="downloadBtn">↓ Download SRT</button>
-        </div>
-    </div>
-
     <div class="me-resume hidden" id="resumeBanner">
         <span class="me-resume-msg" id="resumeMsg"></span>
         <button class="me-btn me-primary" id="resumeLoad">Load last session</button>
         <button class="me-btn" id="resumeDismiss">Not now</button>
+    </div>
+
+    <div class="me-toolbar">
+        <div class="me-toolbar-row">
+            <button class="me-btn me-primary" id="loadSrtBtn">Load SRT…</button>
+            <input type="file" id="srtInput" accept=".srt,.txt" class="hidden">
+            <span class="me-file-name" id="srtName"></span>
+            <button class="me-btn" id="loadVideoBtn">Load video…</button>
+            <input type="file" id="videoInput" accept="video/*" class="hidden">
+            <span class="me-file-name" id="videoName"></span>
+            <span class="me-count" id="count"></span>
+            <button class="me-btn me-primary me-dl" id="downloadBtn">↓ Download SRT</button>
+        </div>
     </div>
 
     <div class="me-main">

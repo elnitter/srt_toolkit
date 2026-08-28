@@ -54,14 +54,20 @@ folders were removed). Committed as `6e7de95`.
 - **Command palette** (`⌘K`/`Ctrl+K`): searchable list of every action, each
   showing its key shortcut.
 - **Empty start / resume prompt**: the editor boots empty (no dummy data). If a
-  previous session is persisted, a dismissible banner below the header asks
-  whether to load the last session (naming the video file used). Loading a
-  video records its filename (`videoName`) for that banner.
+  previous session is persisted, a dismissible banner (centred, 50% width,
+  warning-styled) below the header asks whether to load the last session
+  (naming the video file used). Loading a video records its filename
+  (`videoName`) for that banner.
 - **Quicksheet sidebar**: collapsible shortcut panel floats to the right of the
   editor column (`left: calc(50% + 622px)`), shown only on wide screens (≥1300px);
-  collapsed via `✕` or the `⌨ Shortcuts` tab. Collapse state persists.
+  collapsed via `✕` or the `⌨ Shortcuts` tab. Collapse state persists. The sheet's
+  top edge is kept level with the main subtitle display top.
 - **Load SRT / Load video** buttons + drag-and-drop. Download SRT exports the
-  current subs.
+  current subs. When a file is present the buttons read **Replace SRT…/Replace
+  video…**; the full video filename is shown with the "Last selected video: "
+  prefix (no SRT name shown).
+- **Empty list state**: when no subtitles are loaded the nav list shows an
+  italic "No subtitles" placeholder.
 
 ## Architecture
 
@@ -83,7 +89,9 @@ transfer), `nudge`, `setBoundaryToCurrent`, `remove`, `setText`, `undo`/`redo`,
   wiring (plain-key handler skips ⌘/Ctrl/Alt combos), `renderLegend` (grouped
   quicksheet), `bindLegendToggle` (collapsible sidebar, persisted),
   `makeFloating` (drag/move/resize, persisted rect).
-- `srt-manual-editor/app.js` — UI (list + word editor + palette).
+- `srt-manual-editor/app.js` — UI (list + word editor + palette), toolbar
+  labels (`updateToolbarLabels`: Load/Replace + video name), `alignLegend`
+  (quicksheet aligned to the editor top), `renderList` (incl. empty state).
 - `srt-manual-editor/editor.css` — styles incl. `.me-float-video`,
   `.me-word`, `.me-edit-box`, `.me-editor`.
 - `test/smoke.test.js` — jsdom smoke tests. Run with `npm test`.
