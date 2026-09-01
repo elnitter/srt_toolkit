@@ -799,12 +799,12 @@ mot vold og overgrep
         // Hovering a word marks the whole run that would move, not just the word.
         const pw = prev.querySelectorAll('.me-nb-word');
         pw[2].dispatchEvent(new window.Event('mouseenter', { bubbles: false }));
-        assert.deepStrictEqual([...pw].map(w => w.classList.contains('me-nb-hot')),
+        assert.deepStrictEqual([...pw].map(w => w.classList.contains('me-hot')),
             [false, false, true, true], 'hovering the previous marks that word and the rest');
         pw[2].dispatchEvent(new window.Event('mouseleave', { bubbles: false }));
         const nw = next.querySelectorAll('.me-nb-word');
         nw[1].dispatchEvent(new window.Event('mouseenter', { bubbles: false }));
-        assert.deepStrictEqual([...nw].map(w => w.classList.contains('me-nb-hot')),
+        assert.deepStrictEqual([...nw].map(w => w.classList.contains('me-hot')),
             [true, true, false, false], 'hovering the next marks that word and everything before');
         nw[1].dispatchEvent(new window.Event('mouseleave', { bubbles: false }));
 
@@ -849,6 +849,89 @@ mot vold og overgrep
         assert.ok(!/–\s*–/.test(Ed.srtText().replace(/\n/g, ' ')), 'no doubled dashes after a pull');
         assert.ok(/i Norge har rett/.test(flat(1).replace(/–\s*/g, '')), 'the run still moved across');
         assert.ok(!/^–/.test(flat(0).trim()), 'no orphaned dash left at the front of the previous');
+    });
+}
+
+// Clicking a word in the MAIN display pushes a run out of the current subtitle,
+// in the direction of the line it sits on: line 1 takes the word and everything
+// before it back to the previous subtitle, line 2 takes the word and everything
+// after it on to the next. It no longer sets the line break.
+async function testWordPush() {
+    console.log('→ srt-manual-editor click-a-word pushes the run out');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const doc = window.document;
+        const flat = i => Ed.subText(Ed.subs()[i]).replace(/\n/g, ' ');
+        // Dashes off so the word indices are the words themselves.
+        Ed.setDashes(false);
+        const load = () => Ed.loadSRT(`1
+00:00:01,000 --> 00:00:04,000
+Alle barn
+
+2
+00:00:05,000 --> 00:00:08,000
+har rett på beskyttelse mot vold og overgrep i hele Norge og det er noe vi alle må ta på alvor
+
+3
+00:00:09,000 --> 00:00:12,000
+og det er viktig
+`, 'push');
+
+        load();
+        Ed.setActive(1);
+        const s = Ed.subs()[1];
+        assert.ok(s.line2.length > 0, 'the middle subtitle really is two lines');
+
+        // Line 2, word 1: that word and everything after it go to the next.
+        const l2words = doc.getElementById('line2').querySelectorAll('.me-word');
+        const tailFrom = Ed.subText(s).split('\n')[1].split(' ')[1];
+        l2words[1].click();
+        assert.ok(!flat(1).includes(tailFrom), `"${tailFrom}" left the current subtitle`);
+        assert.ok(flat(2).startsWith(tailFrom), `"${tailFrom}" leads the next subtitle (${flat(2)})`);
+        assert.ok(flat(2).endsWith('og det er viktig'), 'the next subtitle keeps its own words after them');
+
+        // Line 1, word k: that word and everything before it go to the previous.
+        load();
+        Ed.setActive(1);
+        const head = Ed.subText(Ed.subs()[1]).split('\n')[0].split(' ').slice(0, 2).join(' ');
+        doc.getElementById('line1').querySelectorAll('.me-word')[1].click();
+        assert.strictEqual(flat(0), `Alle barn ${head}`, 'the run landed at the end of the previous subtitle');
+        assert.ok(!flat(1).startsWith(head), `the run left the current subtitle (${flat(1)})`);
+
+        // Undoable in one step, and it never sets the line break any more.
+        Ed.undo();
+        assert.strictEqual(flat(0), 'Alle barn', 'push is undoable');
+
+        // Hovering marks the run, not just the word: line 1 backwards, line 2 forwards.
+        Ed.setActive(1);
+        const c1 = doc.getElementById('line1').querySelectorAll('.me-word');
+        c1[1].dispatchEvent(new window.Event('mouseenter'));
+        assert.deepStrictEqual([...c1].slice(0, 3).map(w => w.classList.contains('me-hot')),
+            [true, true, false], 'line 1 highlights the word and everything before');
+        c1[1].dispatchEvent(new window.Event('mouseleave'));
+        const c2 = doc.getElementById('line2').querySelectorAll('.me-word');
+        c2[1].dispatchEvent(new window.Event('mouseenter'));
+        assert.deepStrictEqual([...c2].slice(0, 3).map(w => w.classList.contains('me-hot')),
+            [false, true, true], 'line 2 highlights the word and everything after');
+
+        // Emptying the subtitle is refused in both directions.
+        load();
+        Ed.setActive(1);
+        const before = flat(1);
+        Ed.pushToNext(0);
+        assert.strictEqual(flat(1), before, 'pushing every word to the next is refused');
+        Ed.pushToPrevious(Ed.fullWords().length - 1);
+        assert.strictEqual(flat(1), before, 'pushing every word to the previous is refused');
+
+        // Nothing to push into at the ends of the list.
+        Ed.setActive(0);
+        const first = flat(0);
+        Ed.pushToPrevious(0);
+        assert.strictEqual(flat(0), first, 'the first subtitle has no previous to push into');
+        Ed.setActive(Ed.count() - 1);
+        const last = flat(Ed.count() - 1);
+        Ed.pushToNext(0);
+        assert.strictEqual(flat(Ed.count() - 1), last, 'the last subtitle has no next to push into');
     });
 }
 
@@ -906,6 +989,7 @@ async function testProcessor() {
         ['JSON import density', testDensity],
         ['continuation-dash option', testDashOption],
         ['neighbour previews + word pull', testNeighbourPull],
+        ['click-a-word pushes the run out', testWordPush],
         ['neighbour pull retimes from JSON', testNeighbourPullJson],
         // processor covered inside testManualEditor? no — separate:
     ];

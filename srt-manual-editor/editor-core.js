@@ -872,6 +872,60 @@
         pushHistory();
     };
 
+    // Clicking a word in the main display pushes a run OUT of the current
+    // subtitle, in whichever direction that word is closest to: a word on line 1
+    // takes itself and everything before it back to the previous subtitle, a
+    // word on line 2 takes itself and everything after it on to the next. Both
+    // are the mirror of the neighbour-preview pulls above.
+
+    // Word `idx` and everything BEFORE it → end of the previous subtitle.
+    editor.pushToPrevious = function (idx) {
+        const i = state.active;
+        if (i < 0) return;
+        if (i === 0) { toast('No previous subtitle to move the words into'); return; }
+        const p = state.subs[i - 1], a = state.subs[i];
+        const aAll = [...a.line1, ...a.line2];
+        if (idx < 0 || idx >= aAll.length) return;
+        const moved = stripTrailingDashes(stripLeadingDashes(aAll.slice(0, idx + 1)));
+        const kept = stripLeadingDashes(aAll.slice(idx + 1));
+        if (!realWords(moved).length) { toast('Nothing to move'); return; }
+        if (!realWords(kept).length) { toast('That would empty this subtitle — press N to merge instead'); return; }
+        commit();
+        setLines(a, kept);
+        setLines(p, stripTrailingDashes([...p.line1, ...p.line2]).concat(moved));
+        ensureBoundaryDash(p, a);
+        retimeSubtitle(p); retimeSubtitle(a);
+        separateAdjacent(i - 1);
+        const n = realWords(moved).length;
+        toast(`Moved ${n} word${n === 1 ? '' : 's'} to the previous subtitle`);
+        refreshAll();
+        pushHistory();
+    };
+
+    // Word `idx` and everything AFTER it → start of the next subtitle.
+    editor.pushToNext = function (idx) {
+        const i = state.active;
+        if (i < 0) return;
+        if (i >= state.subs.length - 1) { toast('No next subtitle to move the words into'); return; }
+        const a = state.subs[i], b = state.subs[i + 1];
+        const aAll = [...a.line1, ...a.line2];
+        if (idx < 0 || idx >= aAll.length) return;
+        const moved = stripLeadingDashes(stripTrailingDashes(aAll.slice(idx)));
+        const kept = stripTrailingDashes(aAll.slice(0, idx));
+        if (!realWords(moved).length) { toast('Nothing to move'); return; }
+        if (!realWords(kept).length) { toast('That would empty this subtitle — press M to merge instead'); return; }
+        commit();
+        setLines(a, kept);
+        setLines(b, moved.concat(stripLeadingDashes([...b.line1, ...b.line2])));
+        ensureBoundaryDash(a, b);
+        retimeSubtitle(a); retimeSubtitle(b);
+        separateAdjacent(i);
+        const n = realWords(moved).length;
+        toast(`Moved ${n} word${n === 1 ? '' : 's'} to the next subtitle`);
+        refreshAll();
+        pushHistory();
+    };
+
     editor.pullFromNext = function (idx) {
         const i = state.active;
         if (i < 0 || i >= state.subs.length - 1) { toast('No next subtitle'); return; }

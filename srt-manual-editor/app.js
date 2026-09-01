@@ -10,13 +10,28 @@
     const $ = id => document.getElementById(id);
 
     // ── Renderers ────────────────────────────────────────────────────────────
-    function makeWordChip(text, fullIdx) {
+    // A word in the main display moves OUT of the current subtitle, in the
+    // direction of the line it sits on: line 1 takes the word and everything
+    // before it back to the previous subtitle, line 2 takes the word and
+    // everything after it on to the next.
+    function makeWordChip(text, fullIdx, onLine1) {
         const w = document.createElement('span');
         w.className = 'me-word';
         w.textContent = wordText(text);
-        w.title = 'Set break point after this word';
-        w.onclick = () => SrtEditor.setBreakAt(fullIdx);
+        w.title = onLine1
+            ? 'Move this word and everything before it to the previous subtitle'
+            : 'Move this word and everything after it to the next subtitle';
+        w.onclick = () => (onLine1 ? SrtEditor.pushToPrevious(fullIdx) : SrtEditor.pushToNext(fullIdx));
         return w;
+    }
+
+    // Highlight the run a click would move, so the direction is visible first.
+    // `inRun(hoveredIdx, idx)` decides membership.
+    function bindRunHover(chips, inRun) {
+        chips.forEach((w, k) => {
+            w.addEventListener('mouseenter', () => chips.forEach((c, j) => c.classList.toggle('me-hot', inRun(k, j))));
+            w.addEventListener('mouseleave', () => chips.forEach(c => c.classList.remove('me-hot')));
+        });
     }
 
     const wordText = tok => (typeof tok === 'string') ? tok : String(tok.t);
@@ -29,33 +44,34 @@
     function renderNeighbour(el, sub, which) {
         el.innerHTML = '';
         el.classList.toggle('me-nb-empty', !sub);
-        if (!sub) {
-            el.textContent = which === 'prev' ? 'no previous subtitle' : 'no next subtitle';
-            return;
-        }
+        // The id badge and the words are separate flex children: the words then
+        // lay out as one ordinary inline flow, so their spacing is the font's
+        // own and not a per-chip margin.
         const idx = document.createElement('span');
         idx.className = 'me-nb-idx';
-        idx.textContent = `#${sub.id}`;
+        idx.textContent = sub ? `#${sub.id}` : (which === 'prev' ? '↑' : '↓');
         el.appendChild(idx);
+        const body = document.createElement('span');
+        body.className = 'me-nb-text';
+        el.appendChild(body);
 
-        const toks = [...sub.line1, ...sub.line2];
-        const chips = toks.map((tok, k) => {
+        if (!sub) {
+            body.textContent = which === 'prev' ? 'no previous subtitle' : 'no next subtitle';
+            return;
+        }
+        const chips = [...sub.line1, ...sub.line2].map((tok, k) => {
             const w = document.createElement('span');
-            w.className = 'me-nb-word';
+            w.className = 'me-word me-nb-word';
             w.textContent = wordText(tok);
             w.title = which === 'prev'
                 ? 'Move this word and the rest of the subtitle into the current one'
                 : 'Move this word and everything before it into the current one';
             w.onclick = () => (which === 'prev' ? SrtEditor.pullFromPrevious(k) : SrtEditor.pullFromNext(k));
-            el.appendChild(w);
+            body.appendChild(w);
             return w;
         });
         // The run that would move: k..end for the previous, 0..k for the next.
-        chips.forEach((w, k) => {
-            const inRun = (j) => (which === 'prev' ? j >= k : j <= k);
-            w.addEventListener('mouseenter', () => chips.forEach((c, j) => c.classList.toggle('me-nb-hot', inRun(j))));
-            w.addEventListener('mouseleave', () => chips.forEach(c => c.classList.remove('me-nb-hot')));
-        });
+        bindRunHover(chips, which === 'prev' ? (h, j) => j >= h : (h, j) => j <= h);
     }
 
     function renderNeighbours() {
@@ -102,8 +118,13 @@
 
         l1.innerHTML = ''; l2.innerHTML = '';
         l1.parentElement.querySelector('.me-edit-box')?.remove();
-        s.line1.forEach((word, i) => l1.appendChild(makeWordChip(word, i)));
-        s.line2.forEach((word, k) => l2.appendChild(makeWordChip(word, s.line1.length + k)));
+        // Each line's words highlight and move as their own run — line 1 back to
+        // the previous subtitle, line 2 on to the next — so they get separate
+        // hover groups rather than one list spanning the break.
+        const c1 = s.line1.map((word, i) => { const w = makeWordChip(word, i, true); l1.appendChild(w); return w; });
+        const c2 = s.line2.map((word, k) => { const w = makeWordChip(word, s.line1.length + k, false); l2.appendChild(w); return w; });
+        bindRunHover(c1, (hovered, j) => j <= hovered);
+        bindRunHover(c2, (hovered, j) => j >= hovered);
         if (!s.line1.length) l1.innerHTML = '<span class="me-nobrk">—</span>';
         if (!s.line2.length) l2.innerHTML = '<span class="me-nobrk">— (single line)</span>';
         $('floatCaption').textContent = SrtEditor.subText(s);
@@ -342,7 +363,8 @@
         { title: 'Edit', keys: [
             ['E', 'edit text'], ['M / N', 'merge next / prev'],
             ['P / Å', 'move word to/from prev'], ['Ø / Æ', 'move word to/from next'],
-            ['click prev/next', 'pull that word + the run into this subtitle'],
+            ['click line 1 / 2', 'push that word + its run to prev / next'],
+            ['click a grey box', 'pull that word + its run back in'],
         ]},
         { title: 'Timing', keys: [
             ['I / O', 'set start/end to video time'],

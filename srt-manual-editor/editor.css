@@ -348,30 +348,34 @@
     box-shadow: 0 8px 28px rgba(0,0,0,.12);
 }
 /* ── Neighbour previews (prev above / next below the screen) ─────────────── */
-/* Small and grey so the current subtitle stays the focus. Aligned to the same
-   content width as the screen frame (--me-screen-w is set on .me-editor). */
+/* Each neighbour is its own card, narrower than the screen frame so the
+   current subtitle stays the widest thing on the page. The text scales with
+   the display font (--me-font-px, set on .me-editor) but stays well under it,
+   and is clamped so an extreme display size can't drag it out of range. */
 .me-neighbour {
-    box-sizing: content-box;
-    width: var(--me-screen-w, 900px);
-    max-width: calc(100% - 60px);
-    margin: 0 auto; padding: 3px 32px;
-    font-family: 'Lato', sans-serif; font-size: 0.84rem; line-height: 1.4;
-    color: var(--text-muted); text-align: center;
-    min-height: 1.4em;
+    box-sizing: border-box;
+    width: min(calc(var(--me-screen-w, 900px) * 0.74), calc(100% - 80px));
+    margin: 0 auto; padding: 10px 18px;
+    background: var(--surface-2, #F7F8FC);
+    border: 1px solid var(--border); border-radius: 9px;
+    font-family: 'Lato', sans-serif;
+    font-size: clamp(14px, calc(var(--me-font-px, 34px) * 0.42), 21px);
+    line-height: 1.45; color: var(--text-muted);
+    display: flex; align-items: baseline; gap: 12px;
 }
-.me-nb-prev { margin-bottom: 3px; }
-.me-nb-next { margin-top: 3px; }
-.me-nb-empty { font-style: italic; opacity: .55; }
+.me-nb-prev { margin-bottom: 10px; }
+.me-nb-next { margin-top: 10px; }
+/* The words are one inline flow inside their own flex child, so word spacing is
+   the font's and not a gap between chips. */
+.me-nb-text { flex: 1; min-width: 0; text-align: center; }
+.me-nb-empty .me-nb-text { font-style: italic; opacity: .6; }
 .me-nb-idx {
-    font-size: 0.7rem; font-weight: 700; color: var(--text-dim, #98a1b3);
-    margin-right: 6px; vertical-align: 1px;
+    flex: none; font-size: 0.68em; font-weight: 700;
+    color: var(--text-muted); opacity: .7;
+    font-family: 'SF Mono', monospace;
 }
-.me-nb-word {
-    display: inline-block; padding: 0 3px; border-radius: 4px;
-    cursor: pointer; transition: background .1s, color .1s;
-}
-/* Hovering highlights the whole run that would move, not just the word. */
-.me-nb-word.me-nb-hot { background: var(--primary-light); color: var(--primary); }
+/* Word chips reuse .me-word (see its run-hover note below). */
+.me-nb-word { padding: 1px 3px; }
 .me-editor .me-line {
     display: block; font-family: 'Lato', sans-serif;
     font-size: var(--me-font-px, 34px); font-weight: 700;
@@ -381,12 +385,15 @@
 }
 /* Muted markers + word hover read against the white screen. */
 .me-screen .me-nobrk { color: var(--text-muted); }
-.me-screen .me-word:hover { background: rgba(0,0,0,.10); }
 .me-word {
     display: inline-block; padding: 1px 4px; border-radius: 6px;
     cursor: pointer; transition: background .1s, color .1s;
 }
-.me-word:hover { background: var(--primary-light); }
+/* Words are highlighted as a RUN (.me-hot, applied by the renderer to every
+   word a click would move), not one at a time — so there is deliberately no
+   plain :hover background here; it would tint the hovered word differently
+   from the rest of its own run. */
+.me-word.me-hot { background: var(--primary-light); color: var(--primary); }
 .me-word.me-w-target { background: var(--primary); color: #fff; }
 .me-break-gap {
     display: block; margin: 14px auto; width: 100%;

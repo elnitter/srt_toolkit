@@ -22,9 +22,11 @@ model is not what the user wants. Do not build on it until that is settled.
    `maxLinePx` parameter.
 2. **Continuation-dash checkbox** — turns the `– … –` pair off across the whole
    pipeline, and re-derives the dashes in the loaded list when toggled.
-3. **Neighbour previews** — prev/next subtitle shown small + grey above/below
-   the screen; clicking a word pulls that word and the run between it and the
-   current subtitle across. See the feature note.
+3. **Words move by clicking, in both directions.** In the main display a click
+   pushes a run OUT — line 1 → previous subtitle, line 2 → next. In the grey
+   prev/next preview cards above and below the screen a click pulls a run IN.
+   Hovering highlights the whole run first. Clicking no longer sets the line
+   break (`← / →` still does). See the feature notes.
 4. **Subtitle display restyled** — the `.me-screen` frame is now white with a
    2px black border and black text (was a dark "video screen" look).
 5. **Line balance fixed.** `splitTextIntoTwoLines` ranked grammatical break
@@ -50,8 +52,13 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 
 - **Auto-process first**: runs the srt-processor pipeline via
   `shared/srt-engine.js`, then lets you hand-edit the result.
-- **Word-selectable split**: subtitle shown as clickable Lato word chips; click
-  a word to set the break point, `← / →` moves it word-by-word.
+- **Word chips**: the subtitle is shown as clickable Lato word chips. Clicking
+  one **moves a run out of the subtitle** in the direction of the line it sits
+  on — a word on **line 1** takes itself and everything *before* it back to the
+  previous subtitle (`pushToPrevious`), a word on **line 2** takes itself and
+  everything *after* it on to the next (`pushToNext`). Clicking no longer sets
+  the line break; `← / →` still moves it word-by-word (`moveBreak`), and
+  `setBreakAt` is still the API behind it.
 - **Split** (`Enter`/`S`): splits into two subtitles. SRT mode uses proportional
   timing; JSON mode retimes both halves from the JSON word timing of the words
   around the break. Adds continuation dashes `– … –` across the break when it's
@@ -98,19 +105,25 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   **end** by 1 frame (default 40ms @ 25fps). `F` opens a frame-rate picker
   (23.976/24/25/29.97/30 fps). `I`/`O` set the start/end to the video's current
   playhead time.
-- **Neighbour previews + word pull**: the previous subtitle is shown small and
-  grey **above** the screen frame, the next one **below** (`#prevSub`/`#nextSub`,
-  `renderNeighbours` in `app.js`), each prefixed with its `#id` and aligned to
-  the frame's content width. Clicking a word pulls a whole run into the current
+- **Neighbour previews + word pull**: the previous subtitle sits in its own grey
+  card **above** the screen frame, the next one **below**
+  (`#prevSub`/`#nextSub`, `renderNeighbours` in `app.js`), each labelled with
+  its `#id` and **74% of the frame's width**, so the current subtitle stays the
+  widest thing on the page. Clicking a word pulls a whole run *into* the current
   subtitle: word *k* of the **previous** brings *k and everything after it*;
   word *k* of the **next** brings *everything up to and including k*
-  (`pullFromPrevious`/`pullFromNext`). Hovering highlights the exact run that
-  would move, so the direction is visible before clicking. The previews render
-  continuation dashes too (they are real tokens), so indices include them; the
-  ops strip them off the moved run and re-derive the boundary dash, and the
-  run's timing drives `retimeSubtitle` + `separateAdjacent` in JSON mode exactly
-  as the single-word moves do. Pulling *every* word out of a neighbour is
-  refused with a toast pointing at `M`/`N` — that is a merge.
+  (`pullFromPrevious`/`pullFromNext`) — the mirror of the main display's
+  push-out clicks. The previews render continuation dashes too (they are real
+  tokens), so indices include them; the ops strip them off the moved run and
+  re-derive the boundary dash, and the run's timing drives `retimeSubtitle` +
+  `separateAdjacent` in JSON mode exactly as the single-word moves do. Pulling
+  *every* word out of a neighbour is refused with a toast pointing at `M`/`N` —
+  that is a merge.
+- **Run hover**: every word chip — main display and both previews — highlights
+  as part of the *run a click would move*, not on its own (`bindRunHover` sets
+  `.me-hot` across the range). `.me-word` therefore has **no plain `:hover`
+  background**; adding one back would tint the hovered word differently from
+  the rest of its own run.
 - **Move words across subtitles** (both directions): `P` moves the first word
   of the current subtitle to the end of the previous; `Å` moves the last word
   of the previous into the current; `Ø` moves the first word of the next into
@@ -271,7 +284,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `persistedVideoName`, `srtText`, `source` (`'srt'`|`'json'`), `loadJSON`,
   `density`/`setDensity`/`densityLabel`/`densityLevels`, `canRebuildJSON`,
   `rebuildFromJSON`, `dashes`/`setDashes`, `densityConfig`, `lineMaxPx`,
-  `pullFromPrevious`/`pullFromNext`).
+  `pullFromPrevious`/`pullFromNext`, `pushToPrevious`/`pushToNext`).
   `DENSITY_LEVELS` + `levelAt` + `groupSegments` live here: the level's
   `budgetPx/2` is handed to the builder as `maxLinePx`, and `groupSegments`
   builds the synthetic SRT cues the builder matches against (one per transcript
@@ -367,11 +380,12 @@ confirm rebuilds and persists), while an SRT load leaves nothing to re-chunk so
 no warning appears. It also asserts the top stop is never narrower than the
 default and that it widens the line budget to half its subtitle budget, and the
 line-balance pass asserts a caller-supplied `maxLinePx` really replaces
-`MAX_LINE_PX` in both directions. Two neighbour passes cover the previews and
-the word pull: the run each click moves, the hover highlight, undo, the refusal
-to empty a neighbour, the empty prev/next states, dash re-derivation, and (in
-JSON mode) that the pull retimes both cues from the moved words and keeps them
-on the frame grid. A dash pass asserts the checkbox strips the dashes already
+`MAX_LINE_PX` in both directions. Three passes cover the click-to-move model: the
+neighbour pulls, the main-display pushes (line 1 → previous, line 2 → next), the
+run each click moves, the hover highlight on both, undo, the refusal to empty a
+subtitle or a neighbour, the ends of the list, the empty prev/next states, dash
+re-derivation, and (in JSON mode) that a pull retimes both cues from the moved
+words and keeps them on the frame grid. A dash pass asserts the checkbox strips the dashes already
 in the list (undoably), that nothing re-adds them while off — not a load, a
 split or a word move — and that turning it back on re-derives them without
 doubling. Uses `getTextWidth` stub (visual width) + media/localStorage
