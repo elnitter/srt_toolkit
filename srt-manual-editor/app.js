@@ -51,7 +51,7 @@
         idx.className = 'me-nb-idx';
         idx.textContent = sub ? `#${sub.id}` : (which === 'prev' ? '↑' : '↓');
         el.appendChild(idx);
-        const body = document.createElement('span');
+        const body = document.createElement('div');
         body.className = 'me-nb-text';
         el.appendChild(body);
 
@@ -59,17 +59,31 @@
             body.textContent = which === 'prev' ? 'no previous subtitle' : 'no next subtitle';
             return;
         }
-        const chips = [...sub.line1, ...sub.line2].map((tok, k) => {
-            const w = document.createElement('span');
-            w.className = 'me-word me-nb-word';
-            w.textContent = wordText(tok);
-            w.title = which === 'prev'
-                ? 'Move this word and the rest of the subtitle into the current one'
-                : 'Move this word and everything before it into the current one';
-            w.onclick = () => (which === 'prev' ? SrtEditor.pullFromPrevious(k) : SrtEditor.pullFromNext(k));
-            body.appendChild(w);
-            return w;
-        });
+        // Rendered on the subtitle's own two lines, so the preview reads the way
+        // the cue will. Words are separated by real spaces (the chips carry no
+        // horizontal size of their own — see .me-nb-word) so the spacing is the
+        // font's normal word spacing.
+        const chips = [];
+        const addLine = (tokens, offset) => {
+            const row = document.createElement('div');
+            row.className = 'me-nb-line';
+            tokens.forEach((tok, k) => {
+                if (k) row.appendChild(document.createTextNode(' '));
+                const w = document.createElement('span');
+                w.className = 'me-word me-nb-word';
+                w.textContent = wordText(tok);
+                w.title = which === 'prev'
+                    ? 'Move this word and the rest of the subtitle into the current one'
+                    : 'Move this word and everything before it into the current one';
+                const full = offset + k;
+                w.onclick = () => (which === 'prev' ? SrtEditor.pullFromPrevious(full) : SrtEditor.pullFromNext(full));
+                row.appendChild(w);
+                chips.push(w);
+            });
+            body.appendChild(row);
+        };
+        addLine(sub.line1, 0);
+        if (sub.line2.length) addLine(sub.line2, sub.line1.length);
         // The run that would move: k..end for the previous, 0..k for the next.
         bindRunHover(chips, which === 'prev' ? (h, j) => j >= h : (h, j) => j <= h);
     }

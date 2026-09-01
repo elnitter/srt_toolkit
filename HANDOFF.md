@@ -107,9 +107,15 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   playhead time.
 - **Neighbour previews + word pull**: the previous subtitle sits in its own grey
   card **above** the screen frame, the next one **below**
-  (`#prevSub`/`#nextSub`, `renderNeighbours` in `app.js`), each labelled with
-  its `#id` and **74% of the frame's width**, so the current subtitle stays the
-  widest thing on the page. Clicking a word pulls a whole run *into* the current
+  (`#prevSub`/`#nextSub`, `renderNeighbours` in `app.js`), each **74% of the
+  frame's width** so the current subtitle stays the widest thing on the page.
+  A preview is drawn on the cue's **own two lines**, centred, at a flat 20px, so
+  it reads the way the subtitle will; the `#id` badge is absolutely positioned in
+  the card's left gutter so it can't pull the lines off centre. Words are
+  separated by **real spaces** and the chips carry no horizontal size
+  (`padding: 0 2px; margin: 0 -2px`), so spacing is the font's own and the hover
+  tint just bleeds a couple of pixels either side — per-chip padding for spacing
+  is what made the gaps look uneven. Clicking a word pulls a whole run *into* the current
   subtitle: word *k* of the **previous** brings *k and everything after it*;
   word *k* of the **next** brings *everything up to and including k*
   (`pullFromPrevious`/`pullFromNext`) — the mirror of the main display's

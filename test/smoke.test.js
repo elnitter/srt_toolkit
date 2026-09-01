@@ -839,6 +839,30 @@ mot vold og overgrep
         Ed.setActive(Ed.count() - 1);
         assert.ok(doc.getElementById('nextSub').classList.contains('me-nb-empty'), 'last subtitle shows no next');
 
+        // A two-line neighbour is previewed on its own two lines, and a word on
+        // the second row still maps to its index in the whole subtitle.
+        Ed.loadSRT(`1
+00:00:01,000 --> 00:00:04,000
+Alle barn
+
+2
+00:00:05,000 --> 00:00:08,000
+har rett på beskyttelse mot vold og overgrep i hele Norge og det er noe vi alle må ta på alvor
+`, 'two-line');
+        Ed.setActive(0);
+        const nb = doc.getElementById('nextSub');
+        assert.strictEqual(nb.querySelectorAll('.me-nb-line').length, 2, 'a two-line neighbour previews on two lines');
+        const rows = nb.querySelectorAll('.me-nb-line');
+        assert.ok(rows[0].querySelectorAll('.me-nb-word').length > 0
+            && rows[1].querySelectorAll('.me-nb-word').length > 0, 'both preview rows carry words');
+        // Words are separated by real spaces, so the preview text reads normally.
+        assert.ok(/har rett på/.test(rows[0].textContent), `first row reads as plain text ("${rows[0].textContent}")`);
+        // Click the first word of the SECOND row: everything up to it moves in.
+        const firstOfRow2 = rows[1].querySelectorAll('.me-nb-word')[0].textContent;
+        rows[1].querySelectorAll('.me-nb-word')[0].click();
+        assert.ok(flat(0).endsWith(firstOfRow2),
+            `the run through the second row's first word moved in ("${flat(0)}")`);
+
         // With dashes on, the previews show them (they are part of the text) and
         // a pull re-derives the boundary rather than dragging a stray dash along.
         Ed.setDashes(true);
