@@ -24,7 +24,15 @@ folders were removed). Committed as `6e7de95`.
   (rounded to 80ms @ 25fps) is always kept between neighbours. When a
   timing edit would collide, the prev/next subtitle's boundary is shifted along.
 
-  All timing is snapped UP to the frame grid (40ms @ 25fps, adjustable via `F`).
+  All timing is snapped UP to the frame grid (40ms @ 25fps, adjustable via `F`),
+  **including on load** — `loadSRT`/`loadJSON` run `snapAllToFrameGrid`, so a
+  source file's off-grid codes (`00:01:09,032`) never survive into the editor or
+  the export. Changing the frame rate re-snaps everything onto the new grid.
+  JSON word timings are snapped too (`retimeSubtitle`): word moves and splits
+  derive spans from arbitrary-millisecond word data, so they are put back on the
+  grid and separated by the minimum gap (`separateAdjacent`, which takes the gap
+  out of the EARLIER cue's end — unlike `resolveNeighbors`, which treats the
+  edited cue as authoritative and shifts its neighbours).
 - **Edit mode** (`E`): in-place textarea; `Enter` saves (re-splits by visual
   width), `Esc` cancels. Navigating away auto-exits edit mode. The subtitle's
   span is kept; in JSON mode unchanged words keep their word timing (new/changed
@@ -74,14 +82,17 @@ folders were removed). Committed as `6e7de95`.
   top edge is kept level with the main subtitle display top. An **Options** section
   at the top holds a font-size `<select>` that scales only the main two-line subtitle
   display (`.me-editor .me-line` + the in-place edit box). Choice persists.
-- **Load SRT / Load video** buttons + drag-and-drop. **Load JSON** (a WhisperX /
-  Premiere transcript `{ segments[].words[] }`) builds the subtitles in JS from
+- **Load SRT/JSON** (one combined picker) + **Load video** + drag-and-drop. The
+  single subtitle picker takes `.srt` and `.json`, routed by extension (a `.txt`
+  holding JSON is detected by its first character). A WhisperX /
+  Premiere transcript `{ segments[].words[] }` builds the subtitles in JS from
   the JSON alone — no SRT needed. Words carry their JSON word timings, and
   word moves (`P/Å/Ø/Æ`) and splits retime the subtitles from those timings.
   JSON words with no `end` get `end = start + duration`. No video is required
   for JSON timing (video is only needed for the waveform / frame-nudge / play
   UX). Download SRT exports the current subs. When a file is present the
-  buttons read **Replace SRT…/Replace JSON…/Replace video…**; the full video
+  buttons read **Replace SRT…/Replace JSON…** (naming whichever format is loaded)
+  and **Replace video…**; the full video
   filename is shown with the "Last selected video: " prefix (no SRT name shown).
 - **Empty list state**: when no subtitles are loaded the nav list shows an
   italic "No subtitles" placeholder.
@@ -134,7 +145,17 @@ folders were removed). Committed as `6e7de95`.
   labels (`updateToolbarLabels`: Load/Replace + video name), `alignLegend`
   (quicksheet aligned to the editor top), `renderList` (incl. empty state).
 - `srt-manual-editor/editor.css` — styles incl. `.me-float-video`,
-  `.me-word`, `.me-edit-box`, `.me-editor`.
+  `.me-word`, `.me-edit-box`, `.me-editor`, `.me-screen`.
+  `.me-screen` is the video-subtitle frame around the two lines. Its content
+  width (`--me-screen-w`) and the display font (`--me-font-px`) are **measured at
+  runtime** by `app.js`, not hard-coded: the reference line
+  `Alle barn i Norge har gjennom Barnekonvensjonen rett på beskytte1` is rendered
+  as real word chips and the font is fitted so it exactly fills the frame. Word
+  chips carry fixed padding that does not scale with the font, so width is
+  `a·fontSize + b` — two probes solve it. Re-fitted on resize and after
+  `document.fonts.ready` (a size measured with the fallback font is wrong).
+  The font-size `<select>` scales that fitted size via `--me-fs-scale`;
+  "Default" is the exact fit.
 - `test/smoke.test.js` — jsdom smoke tests. Run with `npm test`.
 
 ## Current keyboard map
@@ -174,7 +195,10 @@ subtitle boundaries preserve dashes without doubling. A second pass loads a
 WhisperX JSON through `loadJSON` and asserts the builder loads, word tokens
 carry `{t,s,e}` timing (end derived from duration), word moves + split retime
 from the JSON, and manual edits keep span + word timing for unchanged words.
-A third pass asserts the two-line split keeps both lines within `MAX_LINE_PX`
+A frame-grid pass asserts that no exported timecode is ever off the grid — after
+an SRT load with off-grid codes, after a JSON load, after split/word moves, and
+after a frame-rate change. Another pass asserts the two-line split keeps both
+lines within `MAX_LINE_PX`
 and similar in length, while still preferring a grammatical break when it costs
 little balance. Uses `getTextWidth` stub (visual width) + media/localStorage
 shims. `loadPage` waits for the page's scripts to publish their globals rather

@@ -91,13 +91,13 @@
     function updateToolbarLabels() {
         const src = SrtEditor.source();
         const subsLoaded = (SrtEditor.subs() || []).length > 0;
+        // One button for both formats; once something is loaded it names the
+        // format actually in play so you can see which one you're replacing.
         const srtBtn = $('loadSrtBtn'), srtName = $('srtName');
-        srtBtn.textContent = (subsLoaded && src === 'srt') ? 'Replace SRT…' : 'Load SRT…';
-        if (srtName) srtName.classList.toggle('me-has', subsLoaded && src === 'srt');
-
-        const jsonBtn = $('loadJsonBtn'), jsonName = $('jsonName');
-        if (jsonBtn) jsonBtn.textContent = (subsLoaded && src === 'json') ? 'Replace JSON…' : 'Load JSON…';
-        if (jsonName) jsonName.classList.toggle('me-has', subsLoaded && src === 'json');
+        srtBtn.textContent = subsLoaded
+            ? (src === 'json' ? 'Replace JSON…' : 'Replace SRT…')
+            : 'Load SRT/JSON…';
+        if (srtName) srtName.classList.toggle('me-has', subsLoaded);
 
         const hasVid = !!SrtEditor.videoName();
         const vidBtn = $('loadVideoBtn'), vidName = $('videoName');
@@ -198,8 +198,7 @@
         { label: 'Edit subtitle text', keys: ['E'], fn: () => SrtEditor.enterEdit() },
         { label: 'Undo', keys: ['⌘Z'], fn: () => SrtEditor.undo() },
         { label: 'Redo', keys: ['⌘⇧Z', '⌘Y'], fn: () => SrtEditor.redo() },
-        { label: 'Load JSON…', fn: () => document.getElementById('loadJsonBtn').click() },
-        { label: 'Load SRT…', fn: () => document.getElementById('loadSrtBtn').click() },
+        { label: 'Load SRT/JSON…', fn: () => document.getElementById('loadSrtBtn').click() },
         { label: 'Download SRT', fn: () => document.getElementById('downloadBtn').click() },
     ];
 
@@ -281,7 +280,6 @@
 
     SrtShell.setup({
         srtInput: 'srtInput', videoInput: 'videoInput', srtBtn: 'loadSrtBtn', videoBtn: 'loadVideoBtn',
-        jsonInput: 'jsonInput', jsonBtn: 'loadJsonBtn',
         videoEl: 'video', downloadId: 'downloadBtn', toastId: 'toast',
     });
     SrtShell.onVideoNameChanged = updateToolbarLabels;
@@ -310,27 +308,95 @@
     SrtShell.bindLegendToggle('legendToggle', 'legendClose', 'legend');
 
     // ── Options: editor font size (main subtitle display only) ────────────
+    // The display is sized around a reference line: at the "Default" setting
+    // this exact string fills the screen edge to edge, so anything that fits on
+    // one line here is a legal subtitle line. The size is measured rather than
+    // hard-coded, because the word chips carry fixed padding that does not scale
+    // with the font — width is linear in font size but has a constant offset, so
+    // two probes are enough to solve for the size that fits exactly.
+    const SCREEN_REF_LINE = 'Alle barn i Norge har gjennom Barnekonvensjonen rett på beskytte1';
     const FS_KEY = 'srt-manual-editor-font-size';
     const fontSel = $('meFontSize');
-    function applyFontSize() {
-        if (!fontSel) return;
-        const v = fontSel.value || 'default';
+
+    // Width of the reference line rendered as real word chips at `fontPx`.
+    function measureRefWidth(fontPx) {
         const editor = document.querySelector('.me-editor');
-        if (editor) {
-            editor.classList.toggle('me-fs-small', v === 'small');
-            editor.classList.toggle('me-fs-smaller', v === 'smaller');
-            editor.classList.toggle('me-fs-smallest', v === 'smallest');
+        if (!editor) return 0;
+        const probe = document.createElement('div');
+        probe.className = 'me-line';
+        probe.style.cssText =
+            'position:absolute;left:-9999px;top:0;width:auto;max-width:none;white-space:nowrap;visibility:hidden';
+        probe.style.fontSize = fontPx + 'px';
+        SCREEN_REF_LINE.split(' ').forEach(t => {
+            const w = document.createElement('span');
+            w.className = 'me-word';
+            w.textContent = t;
+            probe.appendChild(w);
+        });
+        editor.appendChild(probe);
+        const width = probe.getBoundingClientRect().width;
+        probe.remove();
+        return width;
+    }
+
+    // Space a subtitle line may occupy inside the screen frame.
+    function availableLineWidth() {
+        const editor = document.querySelector('.me-editor');
+        const screen = $('screen');
+        if (!editor || !screen) return 0;
+        const es = getComputedStyle(editor);
+        const content = editor.clientWidth - parseFloat(es.paddingLeft || 0) - parseFloat(es.paddingRight || 0);
+        const ss = getComputedStyle(screen);
+        const chrome = parseFloat(ss.paddingLeft || 0) + parseFloat(ss.paddingRight || 0)
+            + parseFloat(ss.borderLeftWidth || 0) + parseFloat(ss.borderRightWidth || 0);
+        return content - chrome;
+    }
+
+    function applyFontSize() {
+        const editor = document.querySelector('.me-editor');
+        if (!editor) return;
+        const v = (fontSel && fontSel.value) || 'default';
+        editor.classList.toggle('me-fs-small', v === 'small');
+        editor.classList.toggle('me-fs-smaller', v === 'smaller');
+        editor.classList.toggle('me-fs-smallest', v === 'smallest');
+
+        const avail = availableLineWidth();
+        if (avail > 0) {
+            // width(f) = a·f + b — solve from two probes, then fit to `avail`.
+            const w1 = measureRefWidth(40);
+            const w2 = measureRefWidth(80);
+            const a = (w2 - w1) / 40;
+            const b = w1 - a * 40;
+            let fontPx = a > 0 ? (avail - b) / a : 34;
+            // Clamp so a very wide monitor doesn't give a giant display and a
+            // narrow one doesn't shrink to nothing. The frame is re-measured at
+            // whatever size wins, so the reference line still fills it exactly.
+            fontPx = Math.min(46, Math.max(15, fontPx));
+            const scale = parseFloat(getComputedStyle(editor).getPropertyValue('--me-fs-scale')) || 1;
+            fontPx = Math.max(9, fontPx * scale);
+            editor.style.setProperty('--me-font-px', fontPx.toFixed(2) + 'px');
+            // Re-measure at the chosen size so the frame hugs the reference line
+            // exactly — it stays the maximum width at every setting.
+            const screen = $('screen');
+            if (screen) screen.style.setProperty('--me-screen-w', Math.ceil(measureRefWidth(fontPx)) + 'px');
         }
         try { window.localStorage.setItem(FS_KEY, v); } catch (e) {}
     }
+
     if (fontSel) {
         try {
             const saved = window.localStorage.getItem(FS_KEY);
             if (saved && ['small', 'smaller', 'smallest', 'default'].includes(saved)) fontSel.value = saved;
         } catch (e) {}
         fontSel.addEventListener('change', applyFontSize);
-        applyFontSize();
     }
+    applyFontSize();
+    // Lato loads asynchronously — a size measured with the fallback font is
+    // wrong, so re-fit once the real font is in.
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+        document.fonts.ready.then(applyFontSize).catch(() => {});
+    }
+    window.addEventListener('resize', applyFontSize);
 
     SrtShell.bindKeys({
         'ArrowDown': () => SrtEditor.next(),

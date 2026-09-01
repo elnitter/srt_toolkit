@@ -23,7 +23,8 @@
     };
 
     // ── File + video + download wiring ───────────────────────────────────────
-    // opts: { srtInput, videoInput, dropZone, videoEl, download, fileName, toast }
+    // opts: { srtInput, srtBtn, videoInput, videoBtn, videoEl, downloadId, toastId }
+    // `srtInput` takes BOTH .srt and .json — one picker, routed by extension.
     shell.setup = (opts) => {
         shell.initToast(opts.toastId);
         shell.toastEl = toastEl;
@@ -39,27 +40,14 @@
             const input = document.getElementById(opts.videoInput);
             if (btn && input) btn.addEventListener('click', () => input.click());
         }
-        if (opts.jsonBtn) {
-            const btn = document.getElementById(opts.jsonBtn);
-            const input = document.getElementById(opts.jsonInput);
-            if (btn && input) btn.addEventListener('click', () => input.click());
-        }
-
-        // SRT file input
+        // Subtitle file input — one picker for both formats. A WhisperX /
+        // Premiere `.json` transcript is loaded word-timed; anything else is
+        // read as SRT text.
         const srtInput = document.getElementById(opts.srtInput);
         if (srtInput) srtInput.addEventListener('change', e => {
             const f = e.target.files[0];
             e.target.value = '';
-            if (f) readSrt(f);
-        });
-
-        // JSON file input (WhisperX / Premiere transcript — word timings drive
-        // the subtitles instead of an SRT)
-        const jsonInput = document.getElementById(opts.jsonInput);
-        if (jsonInput) jsonInput.addEventListener('change', e => {
-            const f = e.target.files[0];
-            e.target.value = '';
-            if (f) readJson(f);
+            if (f) readSubtitleFile(f);
         });
 
         // Video file input
@@ -87,8 +75,7 @@
             const f = e.dataTransfer.files && e.dataTransfer.files[0];
             if (f) {
                 const name = (f.name || '').toLowerCase();
-                if (name.endsWith('.json')) readJson(f);
-                else if (name.endsWith('.srt') || f.type.startsWith('text/')) readSrt(f);
+                if (name.endsWith('.json') || name.endsWith('.srt') || f.type.startsWith('text/')) readSubtitleFile(f);
                 else { videoEl.src = URL.createObjectURL(f); videoEl.controls = true; SrtEditor.setVideo(videoEl); SrtEditor.setVideoName(f.name); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); shell.onVideoNameChanged && shell.onVideoNameChanged(); decodeWaveform(f); }
             }
         });
@@ -142,26 +129,39 @@
             shell.toast('Downloaded');
         });
 
-        function readSrt(file) {
+        // Route a dropped/picked subtitle file to the right loader. The
+        // extension decides; a `.txt` holding JSON is still detected by its
+        // first non-space character, since the two formats never look alike.
+        function readSubtitleFile(file) {
+            const name = (file.name || '').toLowerCase();
+            if (name.endsWith('.json')) { readJson(file); return; }
             const reader = new FileReader();
             reader.onload = e => {
-                const name = file.name.replace(/\.[^/.]+$/, '');
-                const count = SrtEditor.loadSRT(e.target.result, name);
-                shell.toast(`Loaded ${count} subtitles (auto-processed)`);
+                const text = String(e.target.result || '');
+                if (/^\s*[{[]/.test(text)) readJsonText(text, file);
+                else loadSrtText(text, file);
             };
             reader.readAsText(file, 'UTF-8');
         }
 
+        function baseNameOf(file) { return file.name.replace(/\.[^/.]+$/, ''); }
+
+        function loadSrtText(text, file) {
+            const count = SrtEditor.loadSRT(text, baseNameOf(file));
+            shell.toast(`Loaded ${count} subtitles (auto-processed)`);
+        }
+
+        function readJsonText(text, file) {
+            let data = null;
+            try { data = JSON.parse(text); }
+            catch (err) { shell.toast('Invalid JSON: ' + (err && err.message ? err.message : 'parse error')); return; }
+            const count = SrtEditor.loadJSON(data, baseNameOf(file));
+            if (count > 0) shell.toast(`Loaded ${count} subtitles (word-timed from JSON)`);
+        }
+
         function readJson(file) {
             const reader = new FileReader();
-            reader.onload = e => {
-                const name = file.name.replace(/\.[^/.]+$/, '');
-                let data = null;
-                try { data = JSON.parse(e.target.result); }
-                catch (err) { shell.toast('Invalid JSON: ' + (err && err.message ? err.message : 'parse error')); return; }
-                const count = SrtEditor.loadJSON(data, name);
-                if (count > 0) shell.toast(`Loaded ${count} subtitles (word-timed from JSON)`);
-            };
+            reader.onload = e => readJsonText(String(e.target.result || ''), file);
             reader.readAsText(file, 'UTF-8');
         }
     };

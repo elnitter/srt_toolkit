@@ -160,6 +160,9 @@
             if (d.target === 'start' || d.target === 'end') state.timingTarget = d.target;
             if (typeof d.vn === 'string') state.videoName = d.vn;
             if (d.src === 'srt' || d.src === 'json') state.source = d.src;
+            // A session saved before frame-grid snapping (or under another fps)
+            // can hold off-grid boundaries — put them back on the grid.
+            snapAllToFrameGrid();
             return true;
         } catch (e) { return null; }
     }
@@ -247,6 +250,7 @@
         state.report = report;
         state.base = baseName || 'output';
         state.source = 'srt';
+        snapAllToFrameGrid();
         state.active = state.subs.length ? 0 : -1;
         if (state.videoEl && state.active >= 0) {
             state.videoEl.currentTime = state.subs[state.active].startMs / 1000;
@@ -274,13 +278,18 @@
             e: last ? Math.round(tokE(last) * 1000) : null,
         };
     }
+    // Word timings from the JSON are arbitrary milliseconds, so the derived span
+    // is snapped back onto the frame grid — a frame-accurate SRT must never emit
+    // a boundary between two frames.
     function retimeSubtitle(s) {
         if (!s) return false;
         const t = timingOfTokens([...s.line1, ...s.line2]);
-        let changed = false;
-        if (t.s != null && t.s !== s.startMs) { s.startMs = t.s; changed = true; }
-        if (t.e != null && t.e !== s.endMs) { s.endMs = t.e; changed = true; }
-        if (s.endMs < s.startMs) { s.endMs = s.startMs; changed = true; }
+        const startMs = t.s != null ? roundUpToFrame(t.s) : s.startMs;
+        let endMs = t.e != null ? roundUpToFrame(t.e) : s.endMs;
+        if (endMs <= startMs) endMs = roundUpToFrame(startMs + 100);
+        const changed = startMs !== s.startMs || endMs !== s.endMs;
+        s.startMs = startMs;
+        s.endMs = endMs;
         return changed;
     }
 
@@ -319,6 +328,7 @@
         state.report = res.report;
         state.base = baseName || 'output';
         state.source = 'json';
+        snapAllToFrameGrid();
         state.active = state.subs.length ? 0 : -1;
         if (state.videoEl && state.active >= 0) {
             state.videoEl.currentTime = state.subs[state.active].startMs / 1000;
@@ -352,9 +362,14 @@
     editor.frameMs = () => state.frameMs;
     editor.setFrameMs = function (ms) {
         if (!(ms > 0)) return;
+        if (state.frameMs === ms) { refreshWave(); return; }
+        // The grid itself changed, so every existing boundary has to move onto it.
+        if (state.subs.length) commit();
         state.frameMs = ms;
+        snapAllToFrameGrid();
         toast(`Frame step = ${Math.round(ms)} ms`);
-        refreshWave();
+        refreshAll();
+        if (state.subs.length) pushHistory();
     };
     editor.timingTarget = () => state.timingTarget;
     editor.refreshWave = refreshWave;
@@ -503,9 +518,10 @@
         const newSub = { id: '', startMs: start2, endMs: end2, line1: l2, line2: [] };
         state.subs.splice(state.active + 1, 0, newSub);
         renumber();
-        // In SRT mode snap the halves to the frame grid + keep the min gap to the
-        // next subtitle. (JSON mode times come from word timing and are kept exact.)
-        if (!useTiming) resolveNeighbors(state.active + 1);
+        // Snap both halves to the frame grid + keep the min gap to the next
+        // subtitle. This runs in JSON mode too: word timings are arbitrary
+        // milliseconds, and an export must stay frame-aligned.
+        resolveNeighbors(state.active + 1);
         toast('Split into two subtitles');
         editor.setActive(state.active + 1);
         refreshAll();
@@ -605,6 +621,9 @@
         setLines(p, pWords);
         ensureBoundaryDash(p, a);
         retimeSubtitle(p); retimeSubtitle(a);
+        // Retiming from word timings leaves the pair touching — re-apply the
+        // frame grid + minimum gap so the invariant holds after word moves too.
+        separateAdjacent(state.active - 1);
         toast('Moved first word to previous subtitle');
         refreshAll();
         pushHistory();
@@ -625,6 +644,9 @@
         setLines(a, aWords);
         ensureBoundaryDash(p, a);
         retimeSubtitle(p); retimeSubtitle(a);
+        // Retiming from word timings leaves the pair touching — re-apply the
+        // frame grid + minimum gap so the invariant holds after word moves too.
+        separateAdjacent(state.active - 1);
         toast('Moved last word from previous subtitle');
         refreshAll();
         pushHistory();
@@ -645,6 +667,7 @@
         setLines(a, aWords);
         ensureBoundaryDash(a, b);
         retimeSubtitle(a); retimeSubtitle(b);
+        separateAdjacent(state.active);
         toast('Moved first word from next subtitle');
         refreshAll();
         pushHistory();
@@ -665,6 +688,7 @@
         setLines(b, bWords);
         ensureBoundaryDash(a, b);
         retimeSubtitle(a); retimeSubtitle(b);
+        separateAdjacent(state.active);
         toast('Moved last word to next subtitle');
         refreshAll();
         pushHistory();
@@ -676,6 +700,48 @@
     const MIN_GAP_MS = 60;
     function roundUpToFrame(ms) {
         return Math.max(0, Math.ceil(ms / state.frameMs) * state.frameMs);
+    }
+
+    // Snap one subtitle's span to the frame grid, keeping it non-empty.
+    function snapSub(s) {
+        if (!s) return;
+        s.startMs = roundUpToFrame(s.startMs);
+        s.endMs = roundUpToFrame(s.endMs);
+        if (s.endMs <= s.startMs) s.endMs = roundUpToFrame(s.startMs + 100);
+    }
+
+    // Snap EVERY subtitle to the frame grid and enforce the minimum gap across
+    // the whole list. Run on load and whenever the frame rate changes, so a file
+    // never shows off-grid timecodes like 00:01:09,032 before it is hand-edited.
+    // Rounding up an end can collide with the next start, so gaps are re-checked
+    // afterwards; the current subtitle's end gives way first (matching the
+    // engine's ensureGapsBetweenSubtitles), and only if it cannot shrink is the
+    // next start pushed later.
+    function snapAllToFrameGrid() {
+        for (const s of state.subs) snapSub(s);
+        for (let i = 0; i < state.subs.length - 1; i++) separateAdjacent(i);
+    }
+
+    // Put subtitles i and i+1 on the grid with the minimum gap between them.
+    // Unlike resolveNeighbors — which treats the edited subtitle as authoritative
+    // and shifts its neighbours out of the way — this takes the gap out of the
+    // EARLIER subtitle's end. That is what retiming from word timing needs: both
+    // spans are derived from the words, and the outgoing cue is the one that
+    // should end early rather than the incoming one starting late.
+    function separateAdjacent(i) {
+        const cur = state.subs[i];
+        const nxt = state.subs[i + 1];
+        if (!cur || !nxt) return;
+        snapSub(cur); snapSub(nxt);
+        const gap = roundUpToFrame(MIN_GAP_MS);
+        if (cur.endMs + gap <= nxt.startMs) return;
+        const shrunk = nxt.startMs - gap;
+        if (shrunk >= cur.startMs + state.frameMs) {
+            cur.endMs = shrunk;
+        } else {
+            nxt.startMs = roundUpToFrame(cur.endMs + gap);
+            if (nxt.endMs <= nxt.startMs) nxt.endMs = roundUpToFrame(nxt.startMs + 100);
+        }
     }
 
     // After a timing edit on subtitle i, re-align the affected range: round to

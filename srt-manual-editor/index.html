@@ -23,12 +23,9 @@
 
     <div class="me-toolbar">
         <div class="me-toolbar-row">
-            <button class="me-btn me-primary" id="loadSrtBtn">Load SRT…</button>
-            <input type="file" id="srtInput" accept=".srt,.txt" class="hidden">
+            <button class="me-btn me-primary" id="loadSrtBtn">Load SRT/JSON…</button>
+            <input type="file" id="srtInput" accept=".srt,.txt,.json,application/json" class="hidden">
             <span class="me-file-name" id="srtName"></span>
-            <button class="me-btn me-primary" id="loadJsonBtn">Load JSON…</button>
-            <input type="file" id="jsonInput" accept=".json,application/json" class="hidden">
-            <span class="me-file-name" id="jsonName"></span>
             <button class="me-btn" id="loadVideoBtn">Load video…</button>
             <input type="file" id="videoInput" accept="video/*" class="hidden">
             <span class="me-file-name" id="videoName"></span>
@@ -44,9 +41,12 @@
                 <span class="me-pos" id="focusTitle">No subtitle selected</span>
                 <span class="me-time" id="focusTime"></span>
             </div>
-            <div class="me-line" id="line1"></div>
-            <div class="me-break-gap" id="breakGap" title="Break point — ← / → or click a word to move"></div>
-            <div class="me-line" id="line2"></div>
+            <!-- Video-subtitle "screen": sized so the reference line fits exactly. -->
+            <div class="me-screen" id="screen">
+                <div class="me-line" id="line1"></div>
+                <div class="me-break-gap" id="breakGap" title="Break point — ← / → or click a word to move"></div>
+                <div class="me-line" id="line2"></div>
+            </div>
             <div class="me-wave hidden" id="waveWrap">
                 <div class="me-wave-h">
                     <span class="me-wave-target" id="waveTarget">Editing: start</span>

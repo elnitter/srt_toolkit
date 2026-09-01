@@ -157,6 +157,9 @@ async function testManualEditor() {
         // No dummy data on boot; the editor starts empty. Load sample SRT so the
         // rest of the smoke assertions have content to operate on.
         assert.strictEqual(window.SrtEditor.count(), 0, 'editor starts empty (no dummy data)');
+        // With nothing loaded the single picker advertises both formats.
+        assert.strictEqual(window.document.getElementById('loadSrtBtn').textContent, 'Load SRT/JSON…',
+            'combined button advertises both formats when empty');
         const sample = `1
 00:00:01,000 --> 00:00:04,000
 As children, we grow up in a constantly changing world
@@ -192,6 +195,20 @@ This one is far too short
         doc.getElementById('loadVideoBtn').click();
         assert.ok(srtClicked, 'Load SRT button opens the SRT file picker');
         assert.ok(vidClicked, 'Load video button opens the video file picker');
+        // One combined picker for both subtitle formats — no separate JSON button.
+        assert.ok(!doc.getElementById('loadJsonBtn'), 'no separate Load JSON button');
+        assert.ok(!doc.getElementById('jsonInput'), 'no separate JSON file input');
+        const accept = srtInput.getAttribute('accept') || '';
+        assert.ok(/\.srt/.test(accept) && /\.json/.test(accept),
+            `combined picker accepts both formats (accept="${accept}")`);
+        // Once loaded it names the format in play, so you see what you'd replace.
+        assert.strictEqual(doc.getElementById('loadSrtBtn').textContent, 'Replace SRT…',
+            'combined button names the loaded format');
+        // Video-subtitle screen frame wraps the two lines.
+        const screen = doc.getElementById('screen');
+        assert.ok(screen, 'subtitle screen frame present');
+        assert.ok(screen.contains(doc.getElementById('line1')) && screen.contains(doc.getElementById('line2')),
+            'both subtitle lines live inside the screen frame');
         // Exercise split + merge through the real render path (catches ref errors)
         window.SrtEditor.setActive(0);
         const before = window.SrtEditor.count();
@@ -428,7 +445,9 @@ async function testJsonLoad() {
         window.SrtEditor.setActive(0);
         window.SrtEditor.moveWordFromNext(); // moves 'Neste' (3.0–3.4) from sub1 → sub0
         assert.strictEqual(window.SrtEditor.subs()[0].startMs, a0start, 'retimed start unchanged (first word still Hei)');
-        assert.strictEqual(window.SrtEditor.subs()[0].endMs, 3400, 'sub0 end = end of moved word (3.4s)');
+        // End of the moved word (3.4s) minus the 80ms frame-aligned gap: cues are
+        // retimed from word timing, then put back on the frame grid without touching.
+        assert.strictEqual(window.SrtEditor.subs()[0].endMs, 3320, 'sub0 end = moved word end (3.4s) less the gap');
         assert.strictEqual(window.SrtEditor.subs()[1].startMs, 3400, 'sub1 start = start of first remaining word (3.4s)');
         assert.strictEqual(window.SrtEditor.subs()[1].endMs, a1end, 'sub1 end unchanged');
 
@@ -440,7 +459,7 @@ async function testJsonLoad() {
         const l1 = window.SrtEditor.subs()[0];
         const l2 = window.SrtEditor.subs()[1];
         assert.strictEqual(l1.startMs, 1000, 'split left start from first word');
-        assert.strictEqual(l1.endMs, 2000, 'split left end from last left word (dette 1.7+0.3s)');
+        assert.strictEqual(l1.endMs, 1920, 'split left end = last left word end (2.0s) less the gap');
         assert.strictEqual(l2.startMs, 2000, 'split right start from first right word');
         assert.strictEqual(l2.endMs, 3000, 'split right end from last word');
 
@@ -457,6 +476,57 @@ async function testJsonLoad() {
         assert.ok(hei && hei.s === 1.0, 'unchanged word kept its timing after edit');
         const ny = toks.find(t => typeof t === 'object' && t.t === 'ny');
         assert.ok(!ny || ny.s == null, 'new word has no timing after edit');
+    });
+}
+
+// Every exported timecode must land on the frame grid. Loading used to leave the
+// source timings untouched, so a file showed off-grid codes like
+// 00:01:09,032 --> 00:01:10,554 until the cue was hand-edited.
+async function testFrameGrid() {
+    console.log('→ frame-grid alignment of exported timecodes');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const E = window.SrtEngine;
+        const Ed = window.SrtEditor;
+        const offGrid = () => Ed.srtText().split('\n')
+            .map(l => /^(\d\d:\d\d:\d\d,\d\d\d) --> (\d\d:\d\d:\d\d,\d\d\d)$/.exec(l.trim()))
+            .filter(Boolean)
+            .flatMap(m => [m[1], m[2]])
+            .filter(tc => E.timeToMs(tc) % Ed.frameMs() !== 0);
+
+        Ed.loadSRT(`1
+00:01:09,032 --> 00:01:10,554
+Alle barn i Norge har gjennom Barnekonvensjonen rett på beskyttelse mot vold
+
+2
+00:01:10,613 --> 00:01:13,127
+og dette er noe vi alle sammen må ta på det aller største alvor her nå
+`, 'grid');
+        assert.deepStrictEqual(offGrid(), [], 'SRT load snaps every boundary to the frame grid');
+
+        // JSON word timings are arbitrary milliseconds — they must snap too.
+        const words = [];
+        let t = 1.037;
+        'Alle barn i Norge har gjennom Barnekonvensjonen rett på beskyttelse mot vold og overgrep og dette er svært viktig'
+            .split(' ').forEach(word => { words.push({ text: word, start: +t.toFixed(3), duration: 0.313 }); t += 0.313; });
+        Ed.loadJSON({ segments: [{ start: 1.037, end: t, words }] }, 'grid-json');
+        assert.deepStrictEqual(offGrid(), [], 'JSON load snaps every boundary to the frame grid');
+
+        // …and stay on it through the edits that derive timing from word data.
+        Ed.setActive(0);
+        Ed.setBreakAt(3);
+        Ed.split();
+        assert.deepStrictEqual(offGrid(), [], 'split keeps every boundary on the frame grid');
+        Ed.setActive(1);
+        Ed.moveWordToPrevious();
+        assert.deepStrictEqual(offGrid(), [], 'word move keeps every boundary on the frame grid');
+
+        // Changing the frame rate re-snaps existing subtitles onto the new grid.
+        Ed.setFrameMs(1000 / 24);
+        const f = Ed.frameMs();
+        const bad = Ed.subs().filter(s =>
+            Math.abs(s.startMs / f - Math.round(s.startMs / f)) > 1e-6 ||
+            Math.abs(s.endMs / f - Math.round(s.endMs / f)) > 1e-6);
+        assert.strictEqual(bad.length, 0, 'frame-rate change re-snaps subtitles onto the new grid');
     });
 }
 
@@ -523,6 +593,7 @@ async function testProcessor() {
         ['srt-manual-editor/index.html', testManualEditor],
         ['srt-manual-editor JSON + retiming', testJsonLoad],
         ['srt-engine two-line split balance', testLineBalance],
+        ['frame-grid alignment', testFrameGrid],
         // processor covered inside testManualEditor? no — separate:
     ];
     for (const [label, fn] of checks) {
