@@ -405,6 +405,75 @@
     }
     window.addEventListener('resize', applyFontSize);
 
+    // ── Options: subtitle length on JSON import (5-stop slider) ───────────
+    // The stop decides how much text the chunker puts in one subtitle. It takes
+    // effect at import time, so changing it while a JSON is loaded means
+    // re-chunking the transcript from scratch — which throws away every manual
+    // edit. That case goes through a confirmation dialog; with no JSON in play
+    // the new stop is just saved for the next import.
+    const densityEl = $('meDensity');
+    const densityLabelEl = $('meDensityLabel');
+    let pendingDensity = null;
+
+    function showDensityLabel(level) {
+        if (densityLabelEl) densityLabelEl.textContent = SrtEditor.densityLabel(level);
+    }
+    function syncDensityUI() {
+        if (!densityEl) return;
+        densityEl.value = String(SrtEditor.density());
+        showDensityLabel(SrtEditor.density());
+    }
+
+    function openDensityConfirm(level) {
+        pendingDensity = level;
+        $('denMsg').innerHTML =
+            `Changing the subtitle length rebuilds every subtitle from the imported JSON at ` +
+            `<strong>${SrtShell.escapeHtml(SrtEditor.densityLabel(level))}</strong>.<br><br>` +
+            `<strong>All your manual changes will be lost</strong> — splits, merges, moved words, edited text ` +
+            `and timing adjustments across the current ${SrtEditor.count()} subtitles, plus the undo history. ` +
+            `This cannot be undone.`;
+        $('denOverlay').classList.remove('hidden');
+    }
+    function closeDensityConfirm(apply) {
+        $('denOverlay').classList.add('hidden');
+        if (apply && pendingDensity) {
+            SrtEditor.setDensity(pendingDensity);
+            const n = SrtEditor.rebuildFromJSON();
+            SrtShell.toast(`Rebuilt ${n} subtitles — ${SrtEditor.densityLabel()}`);
+        }
+        pendingDensity = null;
+        syncDensityUI();   // cancel puts the slider back where it was
+    }
+
+    function commitDensity() {
+        if (!densityEl) return;
+        const want = parseInt(densityEl.value, 10);
+        if (!want || want === SrtEditor.density()) { syncDensityUI(); return; }
+        // Only a JSON still held in memory can be re-chunked; a restored session
+        // has the subtitles but not their source.
+        if (SrtEditor.source() === 'json' && SrtEditor.count() > 0 && SrtEditor.canRebuildJSON()) {
+            openDensityConfirm(want);
+            return;
+        }
+        SrtEditor.setDensity(want);
+        showDensityLabel(want);
+        SrtShell.toast(SrtEditor.source() === 'json'
+            ? `${SrtEditor.densityLabel()} — re-import the JSON to apply it`
+            : `${SrtEditor.densityLabel()} — applies to the next JSON import`);
+    }
+
+    if (densityEl) {
+        syncDensityUI();
+        // Live label while dragging; nothing is applied until the drag ends.
+        densityEl.addEventListener('input', () => showDensityLabel(parseInt(densityEl.value, 10)));
+        densityEl.addEventListener('change', commitDensity);
+        $('denCancel').addEventListener('click', () => closeDensityConfirm(false));
+        $('denConfirm').addEventListener('click', () => closeDensityConfirm(true));
+        $('denOverlay').addEventListener('click', e => {
+            if (e.target.id === 'denOverlay') closeDensityConfirm(false);
+        });
+    }
+
     SrtShell.bindKeys({
         'ArrowDown': () => SrtEditor.next(),
         'ArrowUp': () => SrtEditor.prev(),
@@ -454,6 +523,7 @@
         if ((e.metaKey || e.ctrlKey) && e.key === 'y') { e.preventDefault(); SrtEditor.redo(); }
         // Close overlays
         if (e.key === 'Escape') {
+            if (!$('denOverlay').classList.contains('hidden')) { closeDensityConfirm(false); e.preventDefault(); return; }
             if (!$('frOverlay').classList.contains('hidden')) { closeFrameRate(); e.preventDefault(); return; }
             if (!$('palOverlay').classList.contains('hidden')) { closePalette(); e.preventDefault(); return; }
         }

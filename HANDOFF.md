@@ -11,7 +11,15 @@ model is not what the user wants. Do not build on it until that is settled.
 
 ## Recent changes (this round)
 
-1. **Line balance fixed.** `splitTextIntoTwoLines` ranked grammatical break
+1. **Subtitle-length slider (JSON import only)** — 5 stops in the quicksheet
+   Options section deciding how much text goes into one subtitle when a
+   transcript JSON is chunked. See the feature note below. Changing it while a
+   JSON is loaded re-chunks from scratch and therefore **warns first** — a
+   confirm dialog spelling out that every manual edit and the undo history go
+   away.
+2. **Subtitle display restyled** — the `.me-screen` frame is now white with a
+   2px black border and black text (was a dark "video screen" look).
+3. **Line balance fixed.** `splitTextIntoTwoLines` ranked grammatical break
    points *above* balance, so any comma/conjunction won outright no matter how
    lopsided the result — JSON loads produced `"Det er sant,"` / `"og derfor må
    vi gjøre noe helt annet med dette her nå"` (257px vs 1129px), and nothing
@@ -21,9 +29,9 @@ model is not what the user wants. Do not build on it until that is settled.
    left a three-word subtitle before a full one. Measured end-to-end on a JSON
    build: average line imbalance 86px → 71px, worst 872px → 156px, over-budget
    lines 1 → 0.
-2. **Combined SRT/JSON picker** — one button and one file input for both.
-3. **Video-subtitle display frame** (`.me-screen`) sized from a reference line.
-4. **Frame-grid snapping on load** — off-grid timecodes like `00:01:09,032`
+4. **Combined SRT/JSON picker** — one button and one file input for both.
+5. **Video-subtitle display frame** (`.me-screen`) sized from a reference line.
+6. **Frame-grid snapping on load** — off-grid timecodes like `00:01:09,032`
    used to survive until a cue was hand-edited. See the frame-grid feature note.
 
 A behaviour change worth knowing: word moves and JSON-mode splits now enforce
@@ -106,8 +114,11 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   collapsed via `✕` or the `⌨ Shortcuts` tab. Collapse state persists. The sheet's
   top edge is kept level with the main subtitle display top. An **Options** section
   at the top holds a font-size `<select>` that scales only the main two-line subtitle
-  display (`.me-editor .me-line` + the in-place edit box). Choice persists.
-  (The sizes it scales are the flagged ones — see backlog.)
+  display (`.me-editor .me-line` + the in-place edit box), and the 5-stop
+  **subtitle length** slider for JSON import (below). Both choices persist.
+  (The sizes the `<select>` scales are the flagged ones — see backlog.)
+  Note the whole quicksheet — and therefore both options — is hidden below
+  1300px, same as before.
 - **Load SRT/JSON** (one combined picker — one button, one input) + **Load video** + drag-and-drop. The
   single subtitle picker takes `.srt` and `.json`, routed by extension (a `.txt`
   holding JSON is detected by its first character). A WhisperX /
@@ -122,6 +133,29 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   filename is shown with the "Last selected video: " prefix (no SRT name shown).
 - **Empty list state**: when no subtitles are loaded the nav list shows an
   italic "No subtitles" placeholder.
+- **Subtitle length (JSON import only)**: a 5-stop slider in the quicksheet's
+  Options section. Left = more, shorter subtitles; right = fewer, longer ones.
+  Each stop is a *total visual width budget* for one subtitle
+  (`DENSITY_LEVELS` in `editor-core.js`): 700 / 1000 / 1350 / 1800 / 1800 px.
+  **1800px is the hard ceiling** — it is two lines of the engine's 900px
+  `MAX_LINE_PX`, so no stop can produce an illegally wide line.
+  **Stop 4 is the default and reproduces exactly what the importer did before
+  the option existed.** Because the ceiling is fixed, stop 5 buys its extra
+  length a different way: `mergeGapS`. The builder never chunks across a
+  transcript segment boundary, so on a JSON whose own segments are shorter than
+  the budget the width alone can't fill a subtitle up; at stop 5 adjacent
+  segments ≤1.0 s apart are packed into one cue first (if they still fit the
+  budget). Stops 1–4 never cross a segment boundary. A consequence worth
+  knowing: on a JSON with long segments stops 4 and 5 can come out identical,
+  and on one with very short segments stops 1–3 can, since the segment
+  structure, not the budget, is then the binding constraint.
+  The stop is applied at import and persists (`srt-manual-editor-density`).
+  Changing it **while a JSON is loaded** re-chunks the transcript from scratch,
+  so a confirm dialog warns that every manual change (splits, merges, moved
+  words, edited text, timing) and the undo history are lost. With no
+  re-chunkable JSON in memory — an SRT is loaded, or the session was restored
+  from localStorage, which keeps the subtitles but not the source JSON — the
+  stop is simply saved for the next import and no warning is shown.
 
 ## Architecture
 
@@ -153,7 +187,14 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   transfer), `nudge`, `setBoundaryToCurrent`, `remove`, `setText`, `undo`/`redo`,
   `playPause`, `playHere`, video sync, frame-step (`frameStep`, `setFrameMs`),
   audio buffer, history persistence, `videoName`/`setVideoName`/
-  `persistedVideoName`, `srtText`, `source` (`'srt'`|`'json'`), `loadJSON`).
+  `persistedVideoName`, `srtText`, `source` (`'srt'`|`'json'`), `loadJSON`,
+  `density`/`setDensity`/`densityLabel`/`densityLevels`, `canRebuildJSON`,
+  `rebuildFromJSON`). `DENSITY_LEVELS` + `groupSegments` live here: the level's
+  `budgetPx/2` is handed to the builder as `maxLinePx`, and `groupSegments`
+  builds the synthetic SRT cues the builder matches against (one per transcript
+  segment, or several packed together at the top stop). `state.jsonData` holds
+  the last imported transcript **in memory only** (never serialised — it would
+  bloat localStorage), which is why `canRebuildJSON()` is false after a reload.
   Word tokens are plain strings (SRT mode) or `{t,s,e}` objects (JSON mode,
   seconds); `retimeSubtitle`/`timingOfTokens` recompute a subtitle's span from
   its word timing after `P/Å/Ø/Æ` moves and on split. `setText` keeps the span
@@ -176,7 +217,8 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   (`applyFontSize`/`measureRefWidth`, see `.me-screen` above).
 - `srt-manual-editor/editor.css` — styles incl. `.me-float-video`,
   `.me-word`, `.me-edit-box`, `.me-editor`, `.me-screen`.
-  `.me-screen` is the video-subtitle frame around the two lines. Its content
+  `.me-screen` is the subtitle frame around the two lines: **white background,
+  2px black border, black text** (`.me-editor .me-line`). Its content
   width (`--me-screen-w`) and the display font (`--me-font-px`) are **measured at
   runtime** by `app.js`, not hard-coded: the reference line
   `Alle barn i Norge har gjennom Barnekonvensjonen rett på beskytte1` is rendered
@@ -232,7 +274,12 @@ an SRT load with off-grid codes, after a JSON load, after split/word moves, and
 after a frame-rate change. Another pass asserts the two-line split keeps both
 lines within `MAX_LINE_PX`
 and similar in length, while still preferring a grammatical break when it costs
-little balance. Uses `getTextWidth` stub (visual width) + media/localStorage
+little balance. A density pass asserts the subtitle count never rises as the
+length slider moves right, that the two ends differ in both count and longest
+subtitle, that only stop 5 merges two short adjacent segments, and that the UI
+warns before re-chunking (cancel restores the slider and touches nothing;
+confirm rebuilds and persists), while an SRT load leaves nothing to re-chunk so
+no warning appears. Uses `getTextWidth` stub (visual width) + media/localStorage
 shims. `loadPage` waits for the page's scripts to publish their globals rather
 than sleeping a fixed interval (the old fixed sleep raced and made the suite
 intermittently fail).
@@ -260,6 +307,8 @@ intermittently fail).
       editor; floating video top-left may overlap on small screens — consider a
       dock/close toggle). Browser-test the quicksheet float/collapse, the
       drag-resize + move + play of the floating video, and the resume banner.
+      Also the new subtitle-length slider (drag feel, warning dialog) and the
+      white/black subtitle frame against the white editor card.
 - [ ] **Drag-edit timing on the waveform**: frame-step keys + markers exist;
       adding draggable markers on the waveform strip would be a natural next
       step for re-timing.

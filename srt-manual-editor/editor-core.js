@@ -24,7 +24,38 @@
         timingTarget: 'start',  // which boundary the frame-step keys move
         videoName: '',          // last loaded video file name (for resume prompt)
         source: '',             // 'srt' | 'json' — how the current subs were loaded
+        density: 4,             // JSON import density stop (1..5, see DENSITY_LEVELS)
+        jsonData: null,         // last imported transcript JSON, kept for re-chunking
     };
+
+    // ── JSON import density ──────────────────────────────────────────────────
+    // Five stops controlling how much text goes into one subtitle when a
+    // transcript JSON is chunked. `budgetPx` is the total visual width one
+    // subtitle may occupy: two lines of SrtEngine.MAX_LINE_PX (900px) = 1800px
+    // is the widest a legal two-line subtitle can be, so no stop goes above it.
+    // Level 4 is the default and reproduces exactly what the importer did before
+    // this option existed.
+    //
+    // `mergeGapS` is the top stop's extra lever. The builder never chunks across
+    // a transcript segment boundary, so on a JSON whose own segments are shorter
+    // than the budget the width alone cannot fill a subtitle up. At level 5
+    // adjacent segments separated by no more than this many seconds are packed
+    // into one cue first (as long as they still fit the budget), so a subtitle
+    // can span them. The gap guard is what stops a merged cue from swallowing a
+    // long silence.
+    const DENSITY_LEVELS = [
+        { label: 'Shortest — most subtitles',   budgetPx: 700,  mergeGapS: 0 },
+        { label: 'Short',                       budgetPx: 1000, mergeGapS: 0 },
+        { label: 'Medium',                      budgetPx: 1350, mergeGapS: 0 },
+        { label: 'Full lines (default)',        budgetPx: 1800, mergeGapS: 0 },
+        { label: 'Longest — fewest subtitles',  budgetPx: 1800, mergeGapS: 1.0 },
+    ];
+    const DEFAULT_DENSITY = 4;
+    const DENSITY_KEY = 'srt-manual-editor-density';
+    try {
+        const saved = parseInt(window.localStorage.getItem(DENSITY_KEY), 10);
+        if (saved >= 1 && saved <= DENSITY_LEVELS.length) state.density = saved;
+    } catch (e) {}
 
     // Undo/redo stacks — snapshots of { subs, active }. Cap to bound memory.
     const undoStack = [];
@@ -243,6 +274,7 @@
         undoStack.length = 0;
         redoStack.length = 0;
         state.originalRaw = raw;
+        state.jsonData = null;   // an SRT load leaves nothing to re-chunk
         state.subs = entries.map(e => {
             const [l1, l2] = defaultBreak(e.text);
             return { id: e.id, startMs: e.startMs, endMs: e.endMs, line1: l1, line2: l2 };
@@ -293,10 +325,65 @@
         return changed;
     }
 
+    // ── Transcript-segment helpers (WhisperX / Premiere JSON) ────────────────
+    function segWordText(w) { return String(w.text != null ? w.text : w.word || '').trim(); }
+    function segText(sg) { return (sg.words || []).map(segWordText).filter(Boolean).join(' '); }
+    function segStart(sg) { return typeof sg.start === 'number' ? sg.start : 0; }
+    function segEnd(sg) {
+        if (typeof sg.end === 'number') return sg.end;
+        if (typeof sg.start === 'number' && typeof sg.duration === 'number') return sg.start + sg.duration;
+        return segStart(sg);
+    }
+
+    // Group the transcript's segments into the cues the builder chunks. One cue
+    // per segment, except at a density level with `mergeGapS`, where adjacent
+    // segments are packed together while the merged text still fits the width
+    // budget and the pause between them is short enough that the cue won't span
+    // a silence. Without this a subtitle can never grow past its segment.
+    function groupSegments(segs, level) {
+        const groups = [];
+        for (const sg of segs) {
+            const prev = groups[groups.length - 1];
+            let merge = false;
+            if (prev && level.mergeGapS > 0) {
+                const gap = segStart(sg) - segEnd(prev[prev.length - 1]);
+                const width = getTextWidth(prev.concat([sg]).map(segText).join(' '), SrtEngine.SPLIT_FONT);
+                merge = gap <= level.mergeGapS && width <= level.budgetPx;
+            }
+            if (merge) prev.push(sg);
+            else groups.push([sg]);
+        }
+        return groups;
+    }
+
+    // ── Density accessors ────────────────────────────────────────────────────
+    editor.densityLevels = () => DENSITY_LEVELS.map((d, i) => ({ level: i + 1, label: d.label }));
+    editor.density = () => state.density;
+    editor.densityLabel = (n) => (DENSITY_LEVELS[(n || state.density) - 1] || {}).label || '';
+    editor.setDensity = function (n) {
+        const lvl = Math.min(DENSITY_LEVELS.length, Math.max(1, Math.round(Number(n) || DEFAULT_DENSITY)));
+        state.density = lvl;
+        try { window.localStorage.setItem(DENSITY_KEY, String(lvl)); } catch (e) {}
+        return lvl;
+    };
+    // Whether the source JSON is still in memory, i.e. the subtitles can be
+    // rebuilt at another density. A session restored from localStorage has the
+    // subtitles but not the JSON, so there the density only applies to the next
+    // import.
+    editor.canRebuildJSON = () => !!state.jsonData;
+    // Re-chunk the loaded JSON at the current density. Destructive: this is a
+    // fresh load, so every manual edit and the undo history are discarded — the
+    // caller is responsible for warning first.
+    editor.rebuildFromJSON = function () {
+        if (!state.jsonData) return 0;
+        return editor.loadJSON(state.jsonData, state.base);
+    };
+
     // Load subtitles from a WhisperX / Premiere transcript JSON (`segments[].words[]`).
     // The JSON alone drives everything: the shared builder chunks it grammatically,
     // word-timed, and we load the resulting chunks as the editor model with
     // per-word timing attached, so word moves / splits retime from the JSON.
+    // How much text lands in each subtitle is set by the density level.
     editor.loadJSON = function (jsonData, baseName) {
         if (!window.SubtitleBuilder || typeof window.SubtitleBuilder.buildSubtitleSRT !== 'function') {
             toast('JSON support not loaded (whisper-srt-builder missing)');
@@ -305,19 +392,23 @@
         const segs = (jsonData && jsonData.segments) || [];
         if (!segs.length) { toast('No segments found in JSON'); return 0; }
 
-        const synthetic = segs.map((sg, i) => {
-            const text = (sg.words || []).map(w => String(w.text != null ? w.text : w.word || '').trim()).filter(Boolean).join(' ');
-            const sEnd = (typeof sg.end === 'number' ? sg.end : (typeof sg.start === 'number' && typeof sg.duration === 'number') ? sg.start + sg.duration : 0);
-            return `${i + 1}\n${SrtEngine.msToTime(Math.round((sg.start || 0) * 1000))} --> ${SrtEngine.msToTime(Math.round(sEnd * 1000))}\n${text}`;
+        const level = DENSITY_LEVELS[state.density - 1] || DENSITY_LEVELS[DEFAULT_DENSITY - 1];
+        const synthetic = groupSegments(segs, level).map((g, i) => {
+            const text = g.map(segText).filter(Boolean).join(' ');
+            const from = SrtEngine.msToTime(Math.round(segStart(g[0]) * 1000));
+            const to = SrtEngine.msToTime(Math.round(segEnd(g[g.length - 1]) * 1000));
+            return `${i + 1}\n${from} --> ${to}\n${text}`;
         }).join('\n\n');
 
-        const res = window.SubtitleBuilder.buildSubtitleSRT(jsonData, synthetic, {});
+        // The builder's budget is per LINE; a subtitle is two of them.
+        const res = window.SubtitleBuilder.buildSubtitleSRT(jsonData, synthetic, { maxLinePx: level.budgetPx / 2 });
         const chunks = res.chunks || [];
         if (!chunks.length) { toast('No subtitles could be built from the JSON'); return 0; }
 
         undoStack.length = 0;
         redoStack.length = 0;
         state.originalRaw = '';
+        state.jsonData = jsonData;
         state.subs = chunks.map((c) => {
             const toks = (c.words || []).map(w => ({ t: String(w.t), s: w.s, e: w.e }));
             const [l1, l2] = splitTokensLines(toks);

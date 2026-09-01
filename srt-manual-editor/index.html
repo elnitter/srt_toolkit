@@ -91,6 +91,18 @@
         </div>
     </div>
 
+    <!-- Subtitle-length confirmation: re-chunking throws away every manual edit -->
+    <div class="me-fr-overlay hidden" id="denOverlay">
+        <div class="me-fr-box me-confirm-box">
+            <div class="me-fr-title me-confirm-title">⚠ Rebuild all subtitles from the JSON?</div>
+            <div class="me-confirm-body" id="denMsg"></div>
+            <div class="me-confirm-actions">
+                <button class="me-btn" id="denCancel">Cancel</button>
+                <button class="me-btn me-danger" id="denConfirm">Rebuild subtitles</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Quicksheet: collapsible sidebar, to the right of the editor -->
     <aside class="me-legend" id="legend">
         <div class="me-legend-head">
@@ -108,6 +120,18 @@
                     <option value="smallest">Smallest</option>
                 </select>
             </label>
+            <!-- Subtitle length: 5 stops, JSON import only. Right = fewer,
+                 longer subtitles; left = more, shorter ones. -->
+            <div class="me-opt-row me-opt-stack">
+                <span class="me-opt-head">
+                    <span>Subtitle length</span>
+                    <span class="me-opt-val" id="meDensityLabel"></span>
+                </span>
+                <input type="range" id="meDensity" min="1" max="5" step="1" value="4"
+                       aria-label="Subtitle length when importing JSON">
+                <span class="me-opt-scale"><span>more, shorter</span><span>fewer, longer</span></span>
+                <span class="me-opt-hint">Applies to JSON import only.</span>
+            </div>
         </div>
         <div class="me-legend-body" id="legendBody"></div>
     </aside>

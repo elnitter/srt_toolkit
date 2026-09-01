@@ -568,6 +568,101 @@ async function testLineBalance() {
     });
 }
 
+// The subtitle-length slider (JSON import only): 5 stops, level 1 = many short
+// subtitles, level 5 = fewest/longest. Level 4 is the default and reproduces the
+// chunking the importer did before the option existed. Changing it while a JSON
+// is loaded must warn first, because re-chunking discards every manual edit.
+function densityJson() {
+    const mk = (text, start, step) => {
+        const words = [];
+        let t = start;
+        text.split(' ').forEach(w => { words.push({ text: w, start: +t.toFixed(3), duration: step }); t += step; });
+        return { start, end: +t.toFixed(3), words };
+    };
+    const a = mk('Hei der dette er en liten test av lengden', 1.0, 0.3);
+    const b = mk('Og her kommer en setning til rett etterpå', a.end + 0.2, 0.3);
+    const c = mk('Vi må huske at det er mange ting vi trenger å gjøre for at det skal ' +
+        'fungere sammen med hele teamet og alle de andre som jobber med oss hver ' +
+        'eneste dag for å gjøre en forskjell for dem som trenger det aller mest', b.end + 3.0, 0.3);
+    return { segments: [a, b, c] };
+}
+
+async function testDensity() {
+    console.log('→ srt-manual-editor JSON import density (subtitle length)');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const doc = window.document;
+        const json = densityJson();
+
+        assert.strictEqual(Ed.density(), 4, 'default stop is 4 (the pre-existing chunking)');
+        assert.strictEqual(Ed.densityLevels().length, 5, 'five stops');
+
+        // Counts must never grow as the slider moves toward "longer", and the
+        // two ends must actually differ.
+        const counts = [];
+        const longest = [];
+        for (let lvl = 1; lvl <= 5; lvl++) {
+            Ed.setDensity(lvl);
+            counts.push(Ed.loadJSON(json, 'density'));
+            longest.push(Math.max(...Ed.subs().map(s => Ed.subText(s).replace(/\n/g, ' ').length)));
+        }
+        console.log(`  subtitle counts by stop: ${counts.join(' → ')} (longest: ${longest.join(' → ')})`);
+        for (let i = 1; i < counts.length; i++) {
+            assert.ok(counts[i] <= counts[i - 1],
+                `stop ${i + 1} never makes more subtitles than stop ${i} (${counts.join(',')})`);
+        }
+        assert.ok(counts[0] > counts[3], `minimum gives more subtitles than the default (${counts[0]} vs ${counts[3]})`);
+        assert.ok(counts[4] < counts[3], `maximum gives fewer subtitles than the default (${counts[4]} vs ${counts[3]})`);
+        assert.ok(longest[4] > longest[0], `maximum puts more text in a subtitle than the minimum (${longest[4]} vs ${longest[0]})`);
+
+        // Level 5 is the only stop that packs across transcript segments.
+        Ed.setDensity(5);
+        Ed.loadJSON(json, 'density');
+        assert.ok(/Hei der/.test(Ed.subText(Ed.subs()[0])) && /Og her/.test(Ed.subText(Ed.subs()[0])),
+            'maximum merges two short adjacent segments into one subtitle');
+
+        // Back to the default, then drive the UI.
+        Ed.setDensity(4);
+        const n0 = Ed.loadJSON(json, 'density');
+        const slider = doc.getElementById('meDensity');
+        const overlay = doc.getElementById('denOverlay');
+        assert.ok(slider && overlay, 'density slider + confirm dialog present');
+        assert.strictEqual(slider.value, '4', 'slider starts at the saved stop');
+        assert.strictEqual(doc.getElementById('meDensityLabel').textContent, Ed.densityLabel(),
+            'slider shows the current stop name');
+
+        // Changing the slider with a JSON loaded warns first and changes nothing.
+        slider.value = '1';
+        slider.dispatchEvent(new window.Event('change', { bubbles: true }));
+        assert.ok(!overlay.classList.contains('hidden'), 'changing the length warns before rebuilding');
+        assert.ok(/lost/i.test(doc.getElementById('denMsg').textContent), 'the warning says the manual changes are lost');
+        assert.strictEqual(Ed.count(), n0, 'nothing rebuilt while the warning is open');
+        assert.strictEqual(Ed.density(), 4, 'density unchanged while the warning is open');
+
+        // Cancel puts the slider back.
+        doc.getElementById('denCancel').click();
+        assert.ok(overlay.classList.contains('hidden'), 'cancel closes the warning');
+        assert.strictEqual(slider.value, '4', 'cancel restores the slider');
+        assert.strictEqual(Ed.count(), n0, 'cancel leaves the subtitles alone');
+
+        // Confirming rebuilds at the new stop and persists the choice.
+        slider.value = '1';
+        slider.dispatchEvent(new window.Event('change', { bubbles: true }));
+        doc.getElementById('denConfirm').click();
+        assert.strictEqual(Ed.density(), 1, 'confirm applies the new stop');
+        assert.ok(Ed.count() > n0, `confirm rebuilt into more subtitles (${Ed.count()} vs ${n0})`);
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-density'), '1', 'stop persisted');
+
+        // With an SRT loaded there is nothing to re-chunk: the stop is just saved.
+        Ed.loadSRT('1\n00:00:01,000 --> 00:00:03,000\nHei der\n', 'srt');
+        assert.ok(!Ed.canRebuildJSON(), 'an SRT load clears the re-chunkable JSON');
+        slider.value = '3';
+        slider.dispatchEvent(new window.Event('change', { bubbles: true }));
+        assert.ok(overlay.classList.contains('hidden'), 'no warning when there is no JSON to rebuild');
+        assert.strictEqual(Ed.density(), 3, 'stop saved for the next import');
+    });
+}
+
 async function testProcessor() {
     console.log('→ srt-processor/index.html');
     const sample = fs.readFileSync(path.join(ROOT, 'srt-processor/srt_with_issues.srt'), 'utf8');
@@ -594,6 +689,7 @@ async function testProcessor() {
         ['srt-manual-editor JSON + retiming', testJsonLoad],
         ['srt-engine two-line split balance', testLineBalance],
         ['frame-grid alignment', testFrameGrid],
+        ['JSON import density', testDensity],
         // processor covered inside testManualEditor? no — separate:
     ];
     for (const [label, fn] of checks) {
