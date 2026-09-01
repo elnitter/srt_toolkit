@@ -59,6 +59,18 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   everything *after* it on to the next (`pushToNext`). Clicking no longer sets
   the line break; `← / →` still moves it word-by-word (`moveBreak`), and
   `setBreakAt` is still the API behind it.
+- **JSON retiming on/off** (`T`, `toggleRetiming`, persisted as
+  `srt-manual-editor-retime`, default on): whether the JSON's word timings drive
+  a subtitle's span. Off, a split falls back to the SRT-mode cut — the span
+  divided in proportion to the text — and word moves/pushes/pulls leave both
+  spans exactly as they were. Gated in two places, so everything downstream
+  follows: `retimeSubtitle` returns early, and `split`'s `useTiming` is false.
+  The state shows as a **badge in the editor header** (`#retimeBadge`), which is
+  also the toggle — clicking it is the same as pressing `T`. Both states are
+  spelled out ("JSON retiming ON" / "OFF") rather than shown as a lit dot, since
+  which way round is "on" isn't guessable and getting it wrong silently changes
+  every split. The badge only appears for JSON imports: SRT word tokens carry no
+  timing, so there is nothing there for the toggle to switch off.
 - **Re-apply the line break** (`R`, `rebalanceLines`): runs the engine's
   `splitTextIntoTwoLines` over the subtitle as it now stands and puts the break
   where the balance + grammar ranking wants it. Word moves, pushes, pulls and
@@ -301,7 +313,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `density`/`setDensity`/`densityLabel`/`densityLevels`, `canRebuildJSON`,
   `rebuildFromJSON`, `dashes`/`setDashes`, `densityConfig`, `lineMaxPx`,
   `pullFromPrevious`/`pullFromNext`, `pushToPrevious`/`pushToNext`,
-  `rebalanceLines`).
+  `rebalanceLines`, `retiming`/`setRetiming`/`toggleRetiming`).
   `DENSITY_LEVELS` + `levelAt` + `groupSegments` live here: the level's
   `budgetPx/2` is handed to the builder as `maxLinePx`, and `groupSegments`
   builds the synthetic SRT cues the builder matches against (one per transcript
@@ -353,6 +365,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 |-----|--------|
 | `← / →` | Move breakpoint word-by-word |
 | `R` | Re-apply the engine's two-line split to this subtitle |
+| `T` | JSON retiming on / off (splits + word moves) |
 | click word | Set breakpoint after that word |
 | `Enter` / `S` | Split subtitle into two at the breakpoint |
 | `E` | Edit subtitle text (in place) |
@@ -406,7 +419,12 @@ re-derivation, and (in JSON mode) that a pull retimes both cues from the moved
 words and keeps them on the frame grid. An `R` pass drags the break point off
 the balanced split and asserts the key restores it, that both lines come back
 inside `MAX_LINE_PX`, that a split wraps both halves the same way, that it
-undoes, and that a second press writes nothing to the history. A dash pass asserts the checkbox strips the dashes already
+undoes, and that a second press writes nothing to the history. A `T` pass uses
+deliberately lopsided word timing so the two split modes land far apart, and
+asserts the cut follows the word boundary with retiming on and the text
+proportion with it off (still on the frame grid), that a word move then leaves
+both spans untouched, and that the badge spells out the state, toggles on click,
+and hides for an SRT load. A dash pass asserts the checkbox strips the dashes already
 in the list (undoably), that nothing re-adds them while off — not a load, a
 split or a word move — and that turning it back on re-derives them without
 doubling. Uses `getTextWidth` stub (visual width) + media/localStorage

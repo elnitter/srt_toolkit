@@ -1025,6 +1025,74 @@ og det er viktig
     });
 }
 
+// `T` toggles whether the JSON word timings drive a split / word move. Off, a
+// split divides the span in proportion to the text instead, and word moves leave
+// the spans alone.
+async function testRetimeToggle() {
+    console.log('→ srt-manual-editor T toggles JSON retiming');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const doc = window.document;
+        // Deliberately lopsided word timing: the last word runs 4s, so a split
+        // by word timing and a split by text length land far apart.
+        const json = { segments: [{ start: 1.0, end: 6.0, words: [
+            { text: 'Hei',   start: 1.0, duration: 0.2 },
+            { text: 'der',   start: 1.2, duration: 0.2 },
+            { text: 'dette', start: 1.4, duration: 0.2 },
+            { text: 'er',    start: 1.6, duration: 0.2 },
+            { text: 'en',    start: 1.8, duration: 0.2 },
+            { text: 'test',  start: 2.0, duration: 4.0 },
+        ]}]};
+
+        assert.strictEqual(Ed.retiming(), true, 'retiming on by default');
+        const badge = doc.getElementById('retimeBadge');
+        assert.ok(badge, 'retiming badge present');
+
+        // On: the cut follows the word timing (2nd word ends at 1.4s).
+        Ed.loadJSON(json, 'retime');
+        assert.ok(!badge.classList.contains('hidden'), 'badge shown for a JSON import');
+        assert.ok(/ON/.test(badge.textContent), `badge spells out the state ("${badge.textContent}")`);
+        assert.ok(badge.classList.contains('me-retime-on'), 'badge styled as on');
+        Ed.setActive(0);
+        Ed.setBreakAt(1);
+        Ed.split();
+        const onCut = Ed.subs()[1].startMs;
+        assert.strictEqual(onCut, 1400, 'with retiming, the split lands on the word boundary');
+
+        // Off: the same split divides the span by text length instead.
+        Ed.loadJSON(json, 'retime');
+        doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 't', bubbles: true }));
+        assert.strictEqual(Ed.retiming(), false, 'T turns retiming off');
+        assert.ok(/OFF/.test(badge.textContent), `badge shows the off state ("${badge.textContent}")`);
+        assert.ok(badge.classList.contains('me-retime-off'), 'badge styled as off');
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-retime'), '0', 'choice persisted');
+        Ed.setActive(0);
+        Ed.setBreakAt(1);
+        Ed.split();
+        const offCut = Ed.subs()[1].startMs;
+        assert.ok(offCut > onCut + 500,
+            `without retiming the cut is proportional to the text, not the timing (${offCut} vs ${onCut})`);
+        assert.ok(offCut % Ed.frameMs() === 0, 'the proportional cut still lands on the frame grid');
+
+        // Off: a word move leaves both spans untouched.
+        Ed.loadJSON(json, 'retime');
+        Ed.setActive(0);
+        Ed.setBreakAt(2);
+        Ed.split();
+        Ed.setActive(1);
+        const [a0, b0] = [Ed.subs()[0], Ed.subs()[1]].map(x => [x.startMs, x.endMs]);
+        Ed.moveWordToPrevious();
+        assert.deepStrictEqual([Ed.subs()[0].startMs, Ed.subs()[0].endMs], a0, 'word move keeps the previous span');
+        assert.deepStrictEqual([Ed.subs()[1].startMs, Ed.subs()[1].endMs], b0, 'word move keeps the current span');
+
+        // Clicking the badge toggles it back, and an SRT load hides it.
+        badge.click();
+        assert.strictEqual(Ed.retiming(), true, 'clicking the badge toggles it');
+        Ed.loadSRT('1\n00:00:01,000 --> 00:00:03,000\nHei der\n', 'srt');
+        assert.ok(badge.classList.contains('hidden'), 'badge hidden for an SRT load — no word timing to use');
+    });
+}
+
 // JSON mode: a pull must retime both subtitles from the moved words' timings,
 // exactly like the single-word moves do.
 async function testNeighbourPullJson() {
@@ -1081,6 +1149,7 @@ async function testProcessor() {
         ['neighbour previews + word pull', testNeighbourPull],
         ['click-a-word pushes the run out', testWordPush],
         ['R re-applies the line break', testRebalance],
+        ['T toggles JSON retiming', testRetimeToggle],
         ['neighbour pull retimes from JSON', testNeighbourPullJson],
         // processor covered inside testManualEditor? no — separate:
     ];

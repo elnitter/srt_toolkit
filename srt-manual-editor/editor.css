@@ -417,6 +417,24 @@
 }
 .me-editor-h .me-pos { font-weight: 700; font-size: 1rem; }
 .me-editor-h .me-time { font-family: monospace; color: var(--text-muted); font-size: .72rem; }
+.me-h-right { display: inline-flex; align-items: baseline; gap: 12px; }
+/* JSON retiming state (T) — a badge that is also the toggle. Both states are
+   spelled out rather than shown as a lit/unlit dot: which one is "on" is not
+   guessable, and getting it wrong silently changes every split. */
+.me-retime {
+    font-family: 'Lato', sans-serif; font-size: .68rem; font-weight: 700;
+    letter-spacing: .02em; line-height: 1;
+    padding: 4px 9px; border-radius: 999px; cursor: pointer;
+    border: 1.5px solid transparent; transition: background .12s, border-color .12s;
+}
+.me-retime-on {
+    background: var(--primary); border-color: var(--primary); color: #fff;
+}
+.me-retime-on:hover { background: var(--primary-dark); border-color: var(--primary-dark); }
+.me-retime-off {
+    background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-text);
+}
+.me-retime-off:hover { border-color: var(--warning-text); }
 
 /* Main split: narrow nav list + big editor */
 .me-main { display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: start; }

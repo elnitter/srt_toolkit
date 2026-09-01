@@ -28,6 +28,7 @@
         jsonData: null,         // last imported transcript JSON, kept for re-chunking
         dashes: true,           // add continuation dashes (–) at cue boundaries
         lineMaxPx: 0,           // one line's width budget (0 = the engine default)
+        retime: true,           // let JSON word timing drive splits + word moves
     };
 
     // ── JSON import density ──────────────────────────────────────────────────
@@ -95,10 +96,12 @@
     const DEFAULT_DENSITY = 3;
     const DENSITY_KEY = 'srt-manual-editor-density';
     const DASH_KEY = 'srt-manual-editor-dashes';
+    const RETIME_KEY = 'srt-manual-editor-retime';
     try {
         const saved = parseInt(window.localStorage.getItem(DENSITY_KEY), 10);
         if (saved >= 1 && saved <= DENSITY_LEVELS.length) state.density = saved;
         state.dashes = window.localStorage.getItem(DASH_KEY) !== '0';
+        state.retime = window.localStorage.getItem(RETIME_KEY) !== '0';
     } catch (e) {}
 
     // Undo/redo stacks — snapshots of { subs, active }. Cap to bound memory.
@@ -370,6 +373,8 @@
     // a boundary between two frames.
     function retimeSubtitle(s) {
         if (!s) return false;
+        // The retiming toggle (T): off, a word move leaves both spans as they are.
+        if (!state.retime) return false;
         const t = timingOfTokens([...s.line1, ...s.line2]);
         const startMs = t.s != null ? roundUpToFrame(t.s) : s.startMs;
         let endMs = t.e != null ? roundUpToFrame(t.e) : s.endMs;
@@ -436,6 +441,25 @@
     editor.rebuildFromJSON = function () {
         if (!state.jsonData) return 0;
         return editor.loadJSON(state.jsonData, state.base);
+    };
+
+    // ── JSON retiming on/off ─────────────────────────────────────────────────
+    // Whether the JSON's word timings drive a subtitle's span when it is split
+    // or has words moved in or out. Off, a split falls back to the SRT-mode cut
+    // — the span divided in proportion to the text — and word moves leave both
+    // spans alone. Only meaningful for JSON-imported subtitles; SRT word tokens
+    // carry no timing, so there is nothing to switch off.
+    editor.retiming = () => state.retime;
+    editor.setRetiming = function (on) {
+        state.retime = !!on;
+        try { window.localStorage.setItem(RETIME_KEY, state.retime ? '1' : '0'); } catch (e) {}
+        refreshAll();
+    };
+    editor.toggleRetiming = function () {
+        editor.setRetiming(!state.retime);
+        toast(state.retime
+            ? 'JSON retiming ON — splits and word moves follow the word timing'
+            : 'JSON retiming OFF — splits divide the span by text length');
     };
 
     // ── Continuation dashes on/off ───────────────────────────────────────────
@@ -713,7 +737,9 @@
         // gets the timing of the words around it). SRT mode keeps the proportional cut.
         const t1 = timingOfTokens(l1);
         const t2 = timingOfTokens(l2);
-        const useTiming = (t1 && t1.s != null) || (t2 && t2.s != null);
+        // With retiming off (T) the JSON timings are ignored and both halves take
+        // the proportional cut, exactly as an SRT-loaded subtitle would.
+        const useTiming = state.retime && ((t1 && t1.s != null) || (t2 && t2.s != null));
         if (useTiming && t1) {
             if (t1.s != null) s.startMs = t1.s;
             if (t1.e != null) s.endMs = t1.e;

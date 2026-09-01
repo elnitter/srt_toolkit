@@ -96,9 +96,28 @@
         renderNeighbour($('nextSub'), has && i < subs.length - 1 ? subs[i + 1] : null, 'next');
     }
 
+    // JSON retiming state (T). Only shown for JSON imports — SRT word tokens
+    // carry no timing, so there is nothing there for the toggle to switch off.
+    function renderRetimeBadge() {
+        const el = $('retimeBadge');
+        if (!el) return;
+        const show = SrtEditor.source() === 'json' && SrtEditor.count() > 0;
+        el.classList.toggle('hidden', !show);
+        if (!show) return;
+        const on = SrtEditor.retiming();
+        el.textContent = on ? '⏱ JSON retiming ON' : '⏱ JSON retiming OFF';
+        el.classList.toggle('me-retime-on', on);
+        el.classList.toggle('me-retime-off', !on);
+        el.title = (on
+            ? 'Splits and word moves follow the JSON word timing.'
+            : 'Splits divide the span by text length; word moves keep the spans.')
+            + ' Press T to toggle.';
+    }
+
     function renderSelect() {
         const s = SrtEditor.active();
         renderNeighbours();
+        renderRetimeBadge();
         if (!s) {
             $('focusTitle').textContent = 'No subtitle selected';
             $('focusTime').textContent = '';
@@ -276,6 +295,7 @@
         { label: 'Nudge end later (10 frames)', keys: ['⇧V'], fn: () => SrtEditor.frameStep('end', 1, 10) },
         { label: 'Set start to current video time', keys: ['I'], fn: () => SrtEditor.setBoundaryToCurrent('start') },
         { label: 'Set end to current video time', keys: ['O'], fn: () => SrtEditor.setBoundaryToCurrent('end') },
+        { label: 'Toggle JSON retiming (splits + word moves)', keys: ['T'], fn: () => SrtEditor.toggleRetiming() },
         { label: 'Frame rate…', keys: ['F'], fn: () => openFrameRate() },
         { label: 'Go to first subtitle', fn: () => SrtEditor.setActive(0) },
         { label: 'Go to last subtitle', fn: () => SrtEditor.setActive(SrtEditor.count() - 1) },
@@ -383,6 +403,7 @@
             ['click a grey box', 'pull that word + its run back in'],
         ]},
         { title: 'Timing', keys: [
+            ['T', 'JSON retiming on / off'],
             ['I / O', 'set start/end to video time'],
             ['Z / X', 'nudge start ±1 frame'], ['C / V', 'nudge end ±1 frame'],
             ['⇧Z/X/C/V', 'nudge ±10 frames'],
@@ -572,6 +593,9 @@
         dashEl.addEventListener('change', () => SrtEditor.setDashes(dashEl.checked));
     }
 
+    // The retiming badge is also the control — clicking it toggles, same as T.
+    $('retimeBadge')?.addEventListener('click', () => SrtEditor.toggleRetiming());
+
     SrtShell.bindKeys({
         'ArrowDown': () => SrtEditor.next(),
         'ArrowUp': () => SrtEditor.prev(),
@@ -589,6 +613,7 @@
         'æ': () => SrtEditor.moveWordToNext(),
         's': 'split',
         'r': () => SrtEditor.rebalanceLines(),
+        't': () => SrtEditor.toggleRetiming(),
         'e': () => SrtEditor.enterEdit(),
         'Delete': 'remove',
         'd': 'remove',

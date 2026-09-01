@@ -39,7 +39,12 @@
         <div class="me-editor">
             <div class="me-editor-h">
                 <span class="me-pos" id="focusTitle">No subtitle selected</span>
-                <span class="me-time" id="focusTime"></span>
+                <span class="me-h-right">
+                    <!-- JSON retiming state (T). Shown only for JSON imports,
+                         where the word timings actually exist. -->
+                    <button type="button" class="me-retime hidden" id="retimeBadge"></button>
+                    <span class="me-time" id="focusTime"></span>
+                </span>
             </div>
             <!-- Neighbours: click a word to pull it (and the run between it and
                  this subtitle) into the current one. -->
