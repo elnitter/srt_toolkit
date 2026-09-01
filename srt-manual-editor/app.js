@@ -304,6 +304,7 @@
         { label: 'Redo', keys: ['⌘⇧Z', '⌘Y'], fn: () => SrtEditor.redo() },
         { label: 'Load SRT/JSON…', fn: () => document.getElementById('loadSrtBtn').click() },
         { label: 'Download SRT', fn: () => document.getElementById('downloadBtn').click() },
+        { label: 'Export project (state + word timings)', fn: () => document.getElementById('exportProjectBtn').click() },
     ];
 
     let palSel = 0;
@@ -379,12 +380,14 @@
         renderWave,
         renderFrame,
         onSelectChange: () => { if (SrtEditor.isEditing()) SrtEditor.exitEdit(); },
+        // A project file carries its own option state — put it on the controls.
+        onOptionsChanged: () => syncOptionUI(),
         toast: msg => SrtShell.toast(msg),
     });
 
     SrtShell.setup({
         srtInput: 'srtInput', videoInput: 'videoInput', srtBtn: 'loadSrtBtn', videoBtn: 'loadVideoBtn',
-        videoEl: 'video', downloadId: 'downloadBtn', toastId: 'toast',
+        videoEl: 'video', downloadId: 'downloadBtn', projectId: 'exportProjectBtn', toastId: 'toast',
     });
     SrtShell.onVideoNameChanged = updateToolbarLabels;
     // Floating video: drag the corner to resize, drag elsewhere to move.
@@ -595,6 +598,13 @@
 
     // The retiming badge is also the control — clicking it toggles, same as T.
     $('retimeBadge')?.addEventListener('click', () => SrtEditor.toggleRetiming());
+
+    // Put the editor's option state onto the controls. Called when a load brings
+    // its own options with it (a project file), not on every render.
+    function syncOptionUI() {
+        if (dashEl) dashEl.checked = SrtEditor.dashes();
+        syncDensityUI();
+    }
 
     SrtShell.bindKeys({
         'ArrowDown': () => SrtEditor.next(),

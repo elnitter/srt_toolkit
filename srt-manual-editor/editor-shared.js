@@ -117,16 +117,27 @@
         }
 
         // Download
-        const dl = document.getElementById(opts.downloadId);
-        if (dl) dl.addEventListener('click', () => {
-            const text = SrtEditor.srtText();
-            const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+        function saveFile(text, name, type) {
+            const url = URL.createObjectURL(new Blob([text], { type: type || 'text/plain' }));
             const a = document.createElement('a');
             a.href = url;
-            a.download = `${SrtEditor.baseName()}.srt`;
+            a.download = name;
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
+
+        const dl = document.getElementById(opts.downloadId);
+        if (dl) dl.addEventListener('click', () => {
+            saveFile(SrtEditor.srtText(), `${SrtEditor.baseName()}.srt`);
             shell.toast('Downloaded');
+        });
+
+        // Export the whole project (state + word timings), reloadable verbatim.
+        const dlp = document.getElementById(opts.projectId);
+        if (dlp) dlp.addEventListener('click', () => {
+            if (!SrtEditor.count()) { shell.toast('Nothing to export yet'); return; }
+            saveFile(SrtEditor.projectJSON(), `${SrtEditor.baseName()}.project.json`, 'application/json');
+            shell.toast(`Exported ${SrtEditor.count()} subtitles as a project`);
         });
 
         // Route a dropped/picked subtitle file to the right loader. The
@@ -155,6 +166,12 @@
             let data = null;
             try { data = JSON.parse(text); }
             catch (err) { shell.toast('Invalid JSON: ' + (err && err.message ? err.message : 'parse error')); return; }
+            // A project export is restored as-is; only a raw transcript is built.
+            if (SrtEditor.isProjectData && SrtEditor.isProjectData(data)) {
+                const n = SrtEditor.loadProject(data, baseNameOf(file));
+                if (n > 0) shell.toast(`Restored project — ${n} subtitles, exactly as saved`);
+                return;
+            }
             const count = SrtEditor.loadJSON(data, baseNameOf(file));
             if (count > 0) shell.toast(`Loaded ${count} subtitles (word-timed from JSON)`);
         }

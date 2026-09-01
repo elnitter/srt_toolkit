@@ -1093,6 +1093,82 @@ async function testRetimeToggle() {
     });
 }
 
+// "Export project" saves the whole editor state, and importing one restores it
+// VERBATIM — no pipeline, no re-chunking, no dash pass, no frame snapping.
+async function testProjectRoundTrip() {
+    console.log('→ srt-manual-editor project export / import');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const doc = window.document;
+        const json = { segments: [{ start: 1.0, end: 4.0, words:
+            'Hei der dette er en liten test av lengden her'.split(' ')
+                .map((w, i) => ({ text: w, start: 1.0 + i * 0.3, duration: 0.3 })) }] };
+
+        // Build a state worth saving: an import, an edit, and a changed option.
+        Ed.loadJSON(json, 'proj');
+        Ed.setActive(0);
+        Ed.setBreakAt(2);
+        Ed.split();
+        Ed.setDashes(false);
+        const saved = Ed.subs().map(s => Ed.subText(s));
+        const savedTimes = Ed.subs().map(s => [s.startMs, s.endMs]);
+
+        const out = JSON.parse(Ed.projectJSON());
+        assert.strictEqual(out.format, 'srt-manual-editor-project', 'export is marked as a project file');
+        assert.strictEqual(out.subs.length, Ed.count(), 'every subtitle is exported');
+        assert.strictEqual(out.dashes, false, 'option state travels with the project');
+        assert.strictEqual(out.frameMs, Ed.frameMs(), 'frame rate travels with the project');
+        assert.ok(out.transcript && out.transcript.segments, 'the source transcript is kept for re-chunking');
+        // The per-word JSON timings are in the file, not just the cue spans.
+        const tok = out.subs[0].line1.find(t => t && typeof t === 'object');
+        assert.ok(tok && typeof tok.t === 'string' && typeof tok.s === 'number' && typeof tok.e === 'number',
+            'word tokens keep their { t, s, e } timing');
+
+        // A project is recognised as one; a raw transcript is not.
+        assert.strictEqual(Ed.isProjectData(out), true, 'project data recognised');
+        assert.strictEqual(Ed.isProjectData(json), false, 'a raw transcript is not a project');
+
+        // Round trip: everything comes back identical.
+        Ed.loadSRT('1\n00:00:01,000 --> 00:00:02,000\nnoe helt annet\n', 'wipe');
+        assert.strictEqual(Ed.count(), 1, 'editor really was replaced before reloading the project');
+        const n = Ed.loadProject(out, 'proj');
+        assert.strictEqual(n, saved.length, 'all subtitles restored');
+        // Compared as JSON: the restored arrays come from Node's JSON.parse and
+        // the originals from jsdom, so their Array prototypes differ and
+        // deepStrictEqual would fail on the realm, not the contents.
+        assert.strictEqual(JSON.stringify(Ed.subs().map(s => Ed.subText(s))), JSON.stringify(saved),
+            'text and line breaks restored');
+        assert.strictEqual(JSON.stringify(Ed.subs().map(s => [s.startMs, s.endMs])), JSON.stringify(savedTimes),
+            'spans restored');
+        assert.strictEqual(Ed.dashes(), false, 'options restored');
+        assert.strictEqual(Ed.source(), 'json', 'source restored, so JSON-only features stay available');
+        assert.strictEqual(Ed.canRebuildJSON(), true, 'the density slider can still re-chunk after reopening');
+        assert.strictEqual(doc.getElementById('meDashes').checked, false, 'the option controls were re-synced');
+
+        // Verbatim, not "close enough": a project holding things the pipeline
+        // would normally fix must come back untouched.
+        const raw = {
+            format: 'srt-manual-editor-project', version: 1,
+            base: 'verbatim', source: 'srt', active: 0, frameMs: 40, dashes: true, retime: true,
+            subs: [
+                // 1037ms is off the 40ms frame grid; the break is lopsided; the
+                // two cues touch exactly, breaking the minimum gap; and cue 2
+                // starts lowercase after a non-sentence end, which the dash pass
+                // would normally bridge with "–".
+                { id: '1', startMs: 1037, endMs: 3000, line1: ['Alle'], line2: ['barn', 'i', 'Norge', 'har', 'rett'] },
+                { id: '2', startMs: 3000, endMs: 5013, line1: ['på', 'beskyttelse', 'mot', 'vold'], line2: [] },
+            ],
+        };
+        Ed.loadProject(raw, 'verbatim');
+        const [v0, v1] = Ed.subs();
+        assert.strictEqual(v0.startMs, 1037, 'an off-grid start is NOT snapped to the frame grid');
+        assert.strictEqual(v1.startMs, v0.endMs, 'touching cues are NOT pushed apart');
+        assert.strictEqual(v0.line1.join(' '), 'Alle', 'the saved line break is NOT re-wrapped');
+        assert.ok(!/–/.test(Ed.srtText()), 'no continuation dash is added on load');
+        assert.strictEqual(Ed.srtText().split('\n\n').length, 2, 'both cues exported again unchanged');
+    });
+}
+
 // JSON mode: a pull must retime both subtitles from the moved words' timings,
 // exactly like the single-word moves do.
 async function testNeighbourPullJson() {
@@ -1150,6 +1226,7 @@ async function testProcessor() {
         ['click-a-word pushes the run out', testWordPush],
         ['R re-applies the line break', testRebalance],
         ['T toggles JSON retiming', testRetimeToggle],
+        ['project export / import', testProjectRoundTrip],
         ['neighbour pull retimes from JSON', testNeighbourPullJson],
         // processor covered inside testManualEditor? no — separate:
     ];

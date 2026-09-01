@@ -196,6 +196,26 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   filename is shown with the "Last selected video: " prefix (no SRT name shown).
 - **Empty list state**: when no subtitles are loaded the nav list shows an
   italic "No subtitles" placeholder.
+- **Export / import project** (`↓ Export project` → `<base>.project.json`,
+  `projectJSON` / `loadProject` / `isProjectData`): the whole editor state in one
+  file — every cue's span and exact line break, the per-word `{t,s,e}` JSON
+  timings, the frame rate, the line budget, and the option state (density,
+  dashes, retiming), plus the **source transcript** under `transcript` so the
+  density slider can still re-chunk after the project is reopened. (That is the
+  bulk of the file size; drop it if exports get unwieldy.)
+  **Importing one applies no logic at all** — `loadProject` deliberately skips
+  `processSRTText`, the builder, `ensureBoundaryDash`, `splitTokensLines` and
+  `snapAllToFrameGrid`. An off-grid span, a lopsided line break or two touching
+  cues come back exactly as saved. It is routed by the `format:
+  "srt-manual-editor-project"` marker in `readJsonText`, so the one combined
+  picker still takes SRT, transcript JSON and project JSON. Restored options are
+  written back to localStorage and pushed onto the UI controls via the
+  `onOptionsChanged` callback.
+  **Caveat**: the *localStorage session* restore (resume banner) is a different
+  path and still runs `snapAllToFrameGrid` by design, so a project holding
+  off-grid spans would be snapped if reloaded that way rather than re-imported.
+  In practice nothing moves, since `loadProject` restores the frame rate the
+  spans were saved under.
 - **Subtitle length (JSON import only)**: a 5-stop slider in the quicksheet's
   Options section. Left = more, shorter subtitles; right = fewer, longer ones.
   Each stop is a *total visual width budget* for one subtitle
@@ -313,7 +333,8 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `density`/`setDensity`/`densityLabel`/`densityLevels`, `canRebuildJSON`,
   `rebuildFromJSON`, `dashes`/`setDashes`, `densityConfig`, `lineMaxPx`,
   `pullFromPrevious`/`pullFromNext`, `pushToPrevious`/`pushToNext`,
-  `rebalanceLines`, `retiming`/`setRetiming`/`toggleRetiming`).
+  `rebalanceLines`, `retiming`/`setRetiming`/`toggleRetiming`,
+  `projectJSON`/`loadProject`/`isProjectData`).
   `DENSITY_LEVELS` + `levelAt` + `groupSegments` live here: the level's
   `budgetPx/2` is handed to the builder as `maxLinePx`, and `groupSegments`
   builds the synthetic SRT cues the builder matches against (one per transcript
@@ -332,9 +353,12 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   wiring (plain-key handler skips ⌘/Ctrl/Alt combos), `renderLegend` (grouped
   quicksheet), `bindLegendToggle` (collapsible sidebar, persisted),
   `makeFloating` (drag/move/resize, persisted rect). `readSubtitleFile` is the
-  single entry point for both formats — `.json` goes to `SrtEditor.loadJSON`,
+  single entry point for all three formats — a `.json` carrying the project
+  marker goes to `SrtEditor.loadProject`, any other `.json` to
+  `SrtEditor.loadJSON`,
   anything else is read as SRT text, and a `.txt` that actually holds JSON is
   caught by its first non-space character. Button and drag-and-drop share it.
+  `saveFile` backs both downloads (`downloadId` → SRT, `projectId` → project).
 - `srt-manual-editor/app.js` — UI (list + word editor + palette), toolbar
   labels (`updateToolbarLabels`: one Load/Replace button naming the loaded
   format, + video name), `alignLegend` (quicksheet aligned to the editor top),
@@ -424,7 +448,14 @@ deliberately lopsided word timing so the two split modes land far apart, and
 asserts the cut follows the word boundary with retiming on and the text
 proportion with it off (still on the frame grid), that a word move then leaves
 both spans untouched, and that the badge spells out the state, toggles on click,
-and hides for an SRT load. A dash pass asserts the checkbox strips the dashes already
+and hides for an SRT load. A project pass round-trips an edited session through
+`projectJSON` → `loadProject` (text, breaks, spans, options, source, the source
+transcript and the per-word timings) and then loads a hand-built project holding
+an off-grid span, a lopsided break, two touching cues and a dash-worthy boundary,
+asserting the pipeline left every one of them alone.
+Note: compare restored arrays as JSON, not with `deepStrictEqual` — a project
+parsed by Node's `JSON` and the jsdom-created originals have different `Array`
+prototypes, so a strict compare fails on the realm rather than the contents. A dash pass asserts the checkbox strips the dashes already
 in the list (undoably), that nothing re-adds them while off — not a load, a
 split or a word move — and that turning it back on re-derives them without
 doubling. Uses `getTextWidth` stub (visual width) + media/localStorage

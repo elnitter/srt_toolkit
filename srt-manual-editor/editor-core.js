@@ -202,7 +202,13 @@
     }
 
     // Renderer callbacks (set by each prototype) --------------------------------
-    let cb = { renderList: null, renderSelect: null, renderFrame: null, toast: null, onSelectChange: null };
+    let cb = {
+        renderList: null, renderSelect: null, renderFrame: null, toast: null,
+        onSelectChange: null,
+        // Fired when a load replaces the option state (a project file carries its
+        // own), so the UI controls can be re-synced to it.
+        onOptionsChanged: null,
+    };
 
     const editor = {};
     // ── History persistence ──────────────────────────────────────────────────
@@ -544,6 +550,87 @@
         if (state.videoEl && state.active >= 0) {
             state.videoEl.currentTime = state.subs[state.active].startMs / 1000;
         }
+        refreshAll();
+        if (window.history && typeof window.history.replaceState === 'function') {
+            try {
+                window.history.replaceState({ srt: serializeState() }, '');
+                try { window.localStorage.setItem(STORAGE_KEY, serializeState()); } catch (e) {}
+            } catch (e) {}
+        }
+        return state.subs.length;
+    };
+
+    // ── Project file (the whole editor state, restored verbatim) ─────────────
+    // Unlike an SRT or a transcript JSON, a project file is NOT run through the
+    // pipeline on the way back in: no re-processing, no re-chunking, no dash
+    // derivation, no re-wrapping, no frame snapping. What was exported is what
+    // comes back — every cue's span (off-grid or not), its exact line break, its
+    // per-word JSON timings, and the option state.
+    const PROJECT_FORMAT = 'srt-manual-editor-project';
+    const PROJECT_VERSION = 1;
+
+    editor.isProjectData = (d) => !!(d && d.format === PROJECT_FORMAT && Array.isArray(d.subs));
+
+    editor.projectJSON = function () {
+        return JSON.stringify({
+            format: PROJECT_FORMAT,
+            version: PROJECT_VERSION,
+            base: state.base,
+            videoName: state.videoName,
+            source: state.source,
+            active: state.active,
+            frameMs: state.frameMs,
+            lineMaxPx: state.lineMaxPx,
+            density: state.density,
+            dashes: state.dashes,
+            retime: state.retime,
+            // Word tokens go out as they are: plain strings in SRT mode, or
+            // { t, s, e } objects carrying the JSON word timing.
+            subs: state.subs.map(s => ({
+                id: s.id, startMs: s.startMs, endMs: s.endMs,
+                line1: s.line1, line2: s.line2,
+            })),
+            // The source transcript, when there is one, so the density slider can
+            // still re-chunk after the project is reopened.
+            transcript: state.jsonData || null,
+        }, null, 2);
+    };
+
+    editor.loadProject = function (d, baseName) {
+        if (!editor.isProjectData(d)) { toast('Not a project file'); return 0; }
+        undoStack.length = 0;
+        redoStack.length = 0;
+        state.subs = d.subs.map((s, i) => ({
+            id: (typeof s.id === 'string' && s.id) ? s.id : String(i + 1),
+            startMs: Number(s.startMs) || 0,
+            endMs: Number(s.endMs) || 0,
+            line1: Array.isArray(s.line1) ? s.line1 : [],
+            line2: Array.isArray(s.line2) ? s.line2 : [],
+        }));
+        state.originalRaw = '';
+        state.report = null;
+        state.base = d.base || baseName || 'output';
+        state.source = (d.source === 'srt' || d.source === 'json') ? d.source : '';
+        state.jsonData = d.transcript || null;
+        if (typeof d.videoName === 'string') state.videoName = d.videoName;
+        if (typeof d.frameMs === 'number' && d.frameMs > 0) state.frameMs = d.frameMs;
+        state.lineMaxPx = (typeof d.lineMaxPx === 'number' && d.lineMaxPx > 0) ? d.lineMaxPx : 0;
+        if (d.density >= 1 && d.density <= DENSITY_LEVELS.length) state.density = d.density;
+        if (typeof d.dashes === 'boolean') state.dashes = d.dashes;
+        if (typeof d.retime === 'boolean') state.retime = d.retime;
+        try {
+            window.localStorage.setItem(DENSITY_KEY, String(state.density));
+            window.localStorage.setItem(DASH_KEY, state.dashes ? '1' : '0');
+            window.localStorage.setItem(RETIME_KEY, state.retime ? '1' : '0');
+        } catch (e) {}
+        state.active = state.subs.length
+            ? Math.min(Math.max(0, Number(d.active) || 0), state.subs.length - 1)
+            : -1;
+        // Deliberately NO snapAllToFrameGrid / dash pass / re-wrap here.
+        if (state.videoEl && state.active >= 0) {
+            state.videoEl.currentTime = state.subs[state.active].startMs / 1000;
+        }
+        if (cb.onOptionsChanged) cb.onOptionsChanged();
         refreshAll();
         if (window.history && typeof window.history.replaceState === 'function') {
             try {
