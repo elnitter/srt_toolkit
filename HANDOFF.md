@@ -105,8 +105,21 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   edited cue as authoritative and shifts its neighbours).
 - **Edit mode** (`E`): in-place textarea; `Enter` saves (re-splits by visual
   width), `Esc` cancels. Navigating away auto-exits edit mode. The subtitle's
-  span is kept; in JSON mode unchanged words keep their word timing (new/changed
-  words carry no timing, so later moves touching them won't retime them).
+  span is kept; in JSON mode unchanged words keep their word timing, and the
+  cue's span is pinned onto whatever the first/last words end up being
+  (`syncSpanToWords`) — so editing the first word can't hand a later split or
+  word move a different start than the one on screen.
+- **Manual timing is written back onto the word data** (`syncSpanToWords` /
+  `syncSpanRange`): a hand-adjusted span has to reach the JSON word timings, or
+  it only lives on the cue and the next operation that derives a span from the
+  words (split, word move, text edit) silently restores the original transcript
+  timing. So after `nudge` and `setBoundaryToCurrent` the first word is made to
+  start when the cue starts and the last to end when it ends, across the whole
+  range the edit touched (a gap fix can move a neighbour's boundary too).
+  **Tokens are replaced, never mutated** — undo snapshots copy the line arrays
+  but *share* the token objects, so mutating one in place would rewrite the
+  history along with the present. No-ops in SRT mode, where there is no word
+  timing to write to.
 - **Undo/redo**: multi-step `⌘Z` undo / `⌘⇧Z` or `⌘Y` redo. (Plain-key handler
   ignores ⌘/Ctrl/Alt combos so `⌘Z` reaches undo, not the `Z` nudge.)
 - **Browser-history state**: every edit calls `history.pushState`, so
@@ -453,6 +466,11 @@ and hides for an SRT load. A project pass round-trips an edited session through
 transcript and the per-word timings) and then loads a hand-built project holding
 an off-grid span, a lopsided break, two touching cues and a dash-worthy boundary,
 asserting the pipeline left every one of them alone.
+A write-back pass nudges a cue's start, asserts the first word's timing followed
+it, edits the text (including that first word) and asserts the span held, then
+runs a retiming operation and asserts it kept the hand-set start rather than the
+transcript's — plus that undo restores both span and word timing (the
+replace-don't-mutate rule) and that SRT tokens stay plain strings.
 Note: compare restored arrays as JSON, not with `deepStrictEqual` — a project
 parsed by Node's `JSON` and the jsdom-created originals have different `Array`
 prototypes, so a strict compare fails on the realm rather than the contents. A dash pass asserts the checkbox strips the dashes already

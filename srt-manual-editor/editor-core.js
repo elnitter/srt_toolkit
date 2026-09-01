@@ -692,6 +692,7 @@
         if (which === 'start') s.startMs = Math.max(0, Math.min(t, s.endMs - MIN_GAP_MS));
         else s.endMs = Math.max(s.startMs + MIN_GAP_MS, t);
         resolveNeighbors(state.active);
+        syncSpanRange(state.active);
         toast(`Set ${which} to ${SrtEngine.msToTime(which === 'start' ? s.startMs : s.endMs)}`);
         refreshAll();
         pushHistory();
@@ -1222,6 +1223,52 @@
         }
     }
 
+    // ── Writing a manual timing edit back onto the word data ─────────────────
+    // A hand-adjusted span has to reach the JSON word timings, or it only lives
+    // on the cue: the next operation that derives a span from the words (a
+    // split, a word move, a text edit) would silently restore the original
+    // transcript timing and throw the adjustment away. So the first word is made
+    // to start when the cue starts and the last to end when it ends.
+    //
+    // Tokens are REPLACED, never mutated in place: undo snapshots copy the line
+    // arrays but share the token objects, so mutating one would rewrite history
+    // along with the present.
+    function syncSpanToWords(s) {
+        if (!s || state.source !== 'json') return;
+        const put = (arr, k, patch) => {
+            const tok = arr[k];
+            const base = (tok && typeof tok === 'object') ? tok : { t: String(tok), s: null, e: null };
+            arr[k] = Object.assign({}, base, patch);
+        };
+        // First real word ← the cue's start.
+        let done = false;
+        for (const arr of [s.line1, s.line2]) {
+            for (let k = 0; k < arr.length && !done; k++) {
+                if (isDashToken(arr[k])) continue;
+                put(arr, k, { s: s.startMs / 1000 });
+                done = true;
+            }
+            if (done) break;
+        }
+        // Last real word ← the cue's end.
+        done = false;
+        for (const arr of [s.line2, s.line1]) {
+            for (let k = arr.length - 1; k >= 0 && !done; k--) {
+                if (isDashToken(arr[k])) continue;
+                put(arr, k, { e: s.endMs / 1000 });
+                done = true;
+            }
+            if (done) break;
+        }
+    }
+    // A timing edit can shift a neighbour's boundary too (gap + grid), so the
+    // whole affected range is written back, not just the edited cue.
+    function syncSpanRange(i) {
+        for (let k = i - 1; k <= i + 1; k++) {
+            if (k >= 0 && k < state.subs.length) syncSpanToWords(state.subs[k]);
+        }
+    }
+
     // ── Nudge timing ─────────────────────────────────────────────────────────
     editor.nudge = function (which, deltaMs) {
         const s = editor.active();
@@ -1229,12 +1276,9 @@
         commit();
         if (which === 'start') s.startMs = Math.max(0, s.startMs + deltaMs);
         else s.endMs = s.endMs + deltaMs;
-
-
-
         // Moving the start/end shifts the prev/next timing to keep the gap + grid.
-
         resolveNeighbors(state.active);
+        syncSpanRange(state.active);
         toast(`Nudged ${which} ${deltaMs >= 0 ? '+' : ''}${Math.round(deltaMs)}ms`);
         refreshAll();
         pushHistory();
@@ -1304,6 +1348,11 @@
         });
         const [l1, l2] = splitTokensLines(newToks);
         s.line1 = l1; s.line2 = l2;
+        // The span survives the edit untouched, so pin it onto whatever the
+        // first and last words now are. Otherwise editing the first word — which
+        // drops its timing, or restores the transcript's original — would let a
+        // later split or word move move a cue the user had already timed by hand.
+        syncSpanToWords(s);
         editMode = false;
         toast('Text updated');
         refreshAll();

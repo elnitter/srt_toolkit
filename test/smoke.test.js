@@ -1093,6 +1093,64 @@ async function testRetimeToggle() {
     });
 }
 
+// A hand-adjusted span must reach the JSON word data, or the next operation that
+// retimes from the words would silently restore the transcript's timing. Editing
+// the text must then leave that adjusted span alone.
+async function testTimingWriteBack() {
+    console.log('→ srt-manual-editor manual timing is written back onto the words');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const mk = (text, start) => {
+            const words = [];
+            let t = start;
+            text.split(' ').forEach(w => { words.push({ text: w, start: +t.toFixed(3), duration: 0.4 }); t += 0.4; });
+            return { start, end: +t.toFixed(3), words };
+        };
+        const json = { segments: [mk('Hei der dette er en', 1.0), mk('neste setning her', 4.0)] };
+        const first = () => [...Ed.subs()[0].line1, ...Ed.subs()[0].line2][0];
+
+        Ed.loadJSON(json, 'writeback');
+        Ed.setActive(0);
+        assert.strictEqual(Ed.subs()[0].startMs, 1000, 'starts on the transcript timing');
+        assert.strictEqual(first().s, 1.0, 'first word carries the transcript timing');
+
+        // Nudge the start: the first word's timing must follow it.
+        Ed.nudge('start', 200);
+        assert.strictEqual(Ed.subs()[0].startMs, 1200, 'start moved');
+        assert.strictEqual(first().s, 1.2, 'the nudge was written onto the first word');
+
+        // Edit the text — including the first word, which used to drop its
+        // timing — and the span must not move.
+        const span = [Ed.subs()[0].startMs, Ed.subs()[0].endMs];
+        Ed.setText('Hallo der dette er en');
+        assert.strictEqual(JSON.stringify([Ed.subs()[0].startMs, Ed.subs()[0].endMs]), JSON.stringify(span),
+            'editing the text keeps the span');
+        assert.strictEqual(first().t, 'Hallo', 'the edited word is in place');
+        assert.strictEqual(first().s, 1.2, 'the new first word carries the hand-set start');
+
+        // The payoff: an operation that retimes from the words keeps the
+        // hand-set start instead of snapping back to the transcript's 1.0s.
+        Ed.moveWordFromNext();
+        assert.strictEqual(Ed.subs()[0].startMs, 1200,
+            'a retiming operation keeps the hand-set start');
+
+        // Undo must not be poisoned: snapshots share the token objects, so the
+        // write-back has to replace tokens rather than mutate them.
+        Ed.loadJSON(json, 'writeback2');
+        Ed.setActive(0);
+        Ed.nudge('start', 200);
+        Ed.undo();
+        assert.strictEqual(Ed.subs()[0].startMs, 1000, 'undo restores the span');
+        assert.strictEqual(first().s, 1.0, 'undo restores the word timing too');
+
+        // SRT mode has no word timing to write to, and must stay plain strings.
+        Ed.loadSRT('1\n00:00:01,000 --> 00:00:03,000\nHei der\n\n2\n00:00:04,000 --> 00:00:06,000\nog så\n', 'srt');
+        Ed.setActive(0);
+        Ed.nudge('start', 200);
+        assert.strictEqual(typeof first(), 'string', 'SRT word tokens stay plain strings');
+    });
+}
+
 // "Export project" saves the whole editor state, and importing one restores it
 // VERBATIM — no pipeline, no re-chunking, no dash pass, no frame snapping.
 async function testProjectRoundTrip() {
@@ -1226,6 +1284,7 @@ async function testProcessor() {
         ['click-a-word pushes the run out', testWordPush],
         ['R re-applies the line break', testRebalance],
         ['T toggles JSON retiming', testRetimeToggle],
+        ['manual timing written back onto words', testTimingWriteBack],
         ['project export / import', testProjectRoundTrip],
         ['neighbour pull retimes from JSON', testNeighbourPullJson],
         // processor covered inside testManualEditor? no — separate:
