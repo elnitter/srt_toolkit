@@ -905,7 +905,32 @@ har rett på beskyttelse mot vold og overgrep i hele Norge og det er noe vi alle
         const [w1, w2] = Ed.subText(s()).split('\n').map(l => window.getTextWidth(l, E.SPLIT_FONT));
         assert.ok(Math.max(w1, w2) <= E.MAX_LINE_PX, `both lines fit the budget (${w1}/${w2})`);
 
+        // Splitting runs the same logic on BOTH halves, so a half that is still
+        // too wide for one line comes out wrapped rather than over-wide.
+        Ed.loadSRT(`1
+00:00:01,000 --> 00:00:12,000
+har rett på beskyttelse mot vold og overgrep i hele Norge og det er noe vi alle må ta på alvor og
+det er derfor vi nå gjør noe helt annet med dette her enn det vi gjorde tidligere i hele landet
+`, 'split-wrap');
+        Ed.setActive(0);
+        Ed.setBreakAt(Math.floor(Ed.fullWords().length / 2) - 1);
+        Ed.split();
+        assert.strictEqual(Ed.count(), 2, 'split produced two subtitles');
+        for (const sub of Ed.subs()) {
+            const lines = Ed.subText(sub).split('\n');
+            assert.strictEqual(lines.length, 2, `split half was wrapped onto two lines ("${lines[0]}")`);
+            const widest = Math.max(...lines.map(l => window.getTextWidth(l, E.SPLIT_FONT)));
+            assert.ok(widest <= E.MAX_LINE_PX, `each line of a split half fits the budget (${widest}px)`);
+        }
+
         // Undoable, and a no-op when the break is already where the split wants it.
+        Ed.loadSRT(`1
+00:00:01,000 --> 00:00:06,000
+har rett på beskyttelse mot vold og overgrep i hele Norge og det er noe vi alle må ta på alvor
+`, 'rebalance2');
+        Ed.setActive(0);
+        Ed.setBreakAt(1);
+        Ed.rebalanceLines();
         Ed.undo();
         assert.notStrictEqual(Ed.subText(s()), balanced, 'R is undoable');
         Ed.redo();

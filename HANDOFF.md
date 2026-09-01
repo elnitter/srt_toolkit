@@ -66,7 +66,10 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   back to the automatic split without retyping the cue. It is a no-op when the
   break is already there — deliberately skipping `commit`/`pushHistory` so an
   idle press doesn't fill the undo stack and browser history.
-- **Split** (`Enter`/`S`): splits into two subtitles. SRT mode uses proportional
+- **Split** (`Enter`/`S`): splits into two subtitles. **Both halves get the
+  engine's two-line split immediately** (the same logic `R` applies), so a half
+  still too wide for one line comes out wrapped rather than left over-wide for
+  the user to fix by hand. SRT mode uses proportional
   timing; JSON mode retimes both halves from the JSON word timing of the words
   around the break. Adds continuation dashes `– … –` across the break when it's
   a mid-sentence continuation (matches srt-processor: dash when second part
@@ -402,8 +405,8 @@ subtitle or a neighbour, the ends of the list, the empty prev/next states, dash
 re-derivation, and (in JSON mode) that a pull retimes both cues from the moved
 words and keeps them on the frame grid. An `R` pass drags the break point off
 the balanced split and asserts the key restores it, that both lines come back
-inside `MAX_LINE_PX`, that it undoes, and that a second press writes nothing to
-the history. A dash pass asserts the checkbox strips the dashes already
+inside `MAX_LINE_PX`, that a split wraps both halves the same way, that it
+undoes, and that a second press writes nothing to the history. A dash pass asserts the checkbox strips the dashes already
 in the list (undoably), that nothing re-adds them while off — not a load, a
 split or a word move — and that turning it back on re-derives them without
 doubling. Uses `getTextWidth` stub (visual width) + media/localStorage

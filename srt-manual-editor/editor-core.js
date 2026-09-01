@@ -704,7 +704,10 @@
         applySplitDashes(l1, l2);
         commit();
         const newEnd = s.endMs;
-        s.line1 = l1; s.line2 = [];
+        // Both halves get the engine's two-line split straight away (same logic
+        // as `R`), so a half that no longer fits one line is wrapped instead of
+        // being left as one over-wide line for the user to fix by hand.
+        setLines(s, l1);
 
         // JSON mode: retime both halves from their word tokens (the break point
         // gets the timing of the words around it). SRT mode keeps the proportional cut.
@@ -722,7 +725,8 @@
         let end2 = (useTiming && t2 && t2.e != null) ? t2.e : Math.max(start2 + 100, newEnd);
         if (end2 < start2) end2 = start2 + 100;
 
-        const newSub = { id: '', startMs: start2, endMs: end2, line1: l2, line2: [] };
+        const newSub = { id: '', startMs: start2, endMs: end2, line1: [], line2: [] };
+        setLines(newSub, l2);
         state.subs.splice(state.active + 1, 0, newSub);
         renumber();
         // Snap both halves to the frame grid + keep the min gap to the next
