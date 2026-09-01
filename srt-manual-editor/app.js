@@ -13,7 +13,7 @@
     function makeWordChip(text, fullIdx) {
         const w = document.createElement('span');
         w.className = 'me-word';
-        w.textContent = text;
+        w.textContent = (typeof text === 'string') ? text : String(text.t);
         w.title = 'Set break point after this word';
         w.onclick = () => SrtEditor.setBreakAt(fullIdx);
         return w;
@@ -89,10 +89,15 @@
     // Reflect loaded files on the toolbar buttons: "Load X…" when nothing is
     // loaded, "Replace X… <name>" when a file is present.
     function updateToolbarLabels() {
-        const hasSrt = (SrtEditor.subs() || []).length > 0;
+        const src = SrtEditor.source();
+        const subsLoaded = (SrtEditor.subs() || []).length > 0;
         const srtBtn = $('loadSrtBtn'), srtName = $('srtName');
-        srtBtn.textContent = hasSrt ? 'Replace SRT…' : 'Load SRT…';
-        if (srtName) srtName.classList.toggle('me-has', hasSrt);
+        srtBtn.textContent = (subsLoaded && src === 'srt') ? 'Replace SRT…' : 'Load SRT…';
+        if (srtName) srtName.classList.toggle('me-has', subsLoaded && src === 'srt');
+
+        const jsonBtn = $('loadJsonBtn'), jsonName = $('jsonName');
+        if (jsonBtn) jsonBtn.textContent = (subsLoaded && src === 'json') ? 'Replace JSON…' : 'Load JSON…';
+        if (jsonName) jsonName.classList.toggle('me-has', subsLoaded && src === 'json');
 
         const hasVid = !!SrtEditor.videoName();
         const vidBtn = $('loadVideoBtn'), vidName = $('videoName');
@@ -193,6 +198,8 @@
         { label: 'Edit subtitle text', keys: ['E'], fn: () => SrtEditor.enterEdit() },
         { label: 'Undo', keys: ['⌘Z'], fn: () => SrtEditor.undo() },
         { label: 'Redo', keys: ['⌘⇧Z', '⌘Y'], fn: () => SrtEditor.redo() },
+        { label: 'Load JSON…', fn: () => document.getElementById('loadJsonBtn').click() },
+        { label: 'Load SRT…', fn: () => document.getElementById('loadSrtBtn').click() },
         { label: 'Download SRT', fn: () => document.getElementById('downloadBtn').click() },
     ];
 
@@ -274,6 +281,7 @@
 
     SrtShell.setup({
         srtInput: 'srtInput', videoInput: 'videoInput', srtBtn: 'loadSrtBtn', videoBtn: 'loadVideoBtn',
+        jsonInput: 'jsonInput', jsonBtn: 'loadJsonBtn',
         videoEl: 'video', downloadId: 'downloadBtn', toastId: 'toast',
     });
     SrtShell.onVideoNameChanged = updateToolbarLabels;
@@ -300,6 +308,29 @@
         ]},
     ]);
     SrtShell.bindLegendToggle('legendToggle', 'legendClose', 'legend');
+
+    // ── Options: editor font size (main subtitle display only) ────────────
+    const FS_KEY = 'srt-manual-editor-font-size';
+    const fontSel = $('meFontSize');
+    function applyFontSize() {
+        if (!fontSel) return;
+        const v = fontSel.value || 'default';
+        const editor = document.querySelector('.me-editor');
+        if (editor) {
+            editor.classList.toggle('me-fs-small', v === 'small');
+            editor.classList.toggle('me-fs-smaller', v === 'smaller');
+            editor.classList.toggle('me-fs-smallest', v === 'smallest');
+        }
+        try { window.localStorage.setItem(FS_KEY, v); } catch (e) {}
+    }
+    if (fontSel) {
+        try {
+            const saved = window.localStorage.getItem(FS_KEY);
+            if (saved && ['small', 'smaller', 'smallest', 'default'].includes(saved)) fontSel.value = saved;
+        } catch (e) {}
+        fontSel.addEventListener('change', applyFontSize);
+        applyFontSize();
+    }
 
     SrtShell.bindKeys({
         'ArrowDown': () => SrtEditor.next(),

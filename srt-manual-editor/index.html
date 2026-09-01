@@ -26,6 +26,9 @@
             <button class="me-btn me-primary" id="loadSrtBtn">Load SRT…</button>
             <input type="file" id="srtInput" accept=".srt,.txt" class="hidden">
             <span class="me-file-name" id="srtName"></span>
+            <button class="me-btn me-primary" id="loadJsonBtn">Load JSON…</button>
+            <input type="file" id="jsonInput" accept=".json,application/json" class="hidden">
+            <span class="me-file-name" id="jsonName"></span>
             <button class="me-btn" id="loadVideoBtn">Load video…</button>
             <input type="file" id="videoInput" accept="video/*" class="hidden">
             <span class="me-file-name" id="videoName"></span>
@@ -94,6 +97,18 @@
             <span class="me-legend-title">Shortcuts</span>
             <button class="me-legend-close" id="legendClose" title="Hide shortcuts">✕</button>
         </div>
+        <div class="me-options">
+            <div class="me-legend-title">Options</div>
+            <label class="me-opt-row">
+                <span>Font size</span>
+                <select id="meFontSize">
+                    <option value="default">Default</option>
+                    <option value="small">Small</option>
+                    <option value="smaller">Smaller</option>
+                    <option value="smallest">Smallest</option>
+                </select>
+            </label>
+        </div>
         <div class="me-legend-body" id="legendBody"></div>
     </aside>
     <button class="me-legend-toggle" id="legendToggle" title="Show shortcuts">⌨ Shortcuts</button>
@@ -102,6 +117,8 @@
 
     <script src="../shared/utils.js"></script>
     <script src="../shared/srt-engine.js"></script>
+    <script src="../whisper-srt-builder/browser.js"></script>
+    <script src="../whisper-srt-builder/builder-core.js"></script>
     <script src="editor-core.js"></script>
     <script src="waveform.js"></script>
     <script src="editor-shared.js"></script>

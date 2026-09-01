@@ -80,6 +80,30 @@
 }
 .me-legend-close:hover { color: var(--primary); }
 .me-legend-body { padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+/* Options section (font size for the main subtitle display only) */
+.me-options {
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 9px;
+}
+.me-opt-row {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 10px; font-size: 0.78rem; color: var(--text);
+}
+.me-opt-row select {
+    font-family: 'Lato', sans-serif; font-size: 0.78rem;
+    background: var(--surface-2); color: var(--text);
+    border: 1px solid var(--border-strong); border-radius: 6px;
+    padding: 3px 6px; cursor: pointer;
+}
+/* Smaller font sizes for the main two-line subtitle display (the editor lines +
+   its in-place edit box). Everything else — list, quicksheet, float caption —
+   keeps the default size. */
+.me-editor.me-fs-small .me-line,
+.me-editor.me-fs-small .me-edit-box { font-size: clamp(1.2rem, 3.6vw, 2.1rem); }
+.me-editor.me-fs-smaller .me-line,
+.me-editor.me-fs-smaller .me-edit-box { font-size: clamp(1rem, 3vw, 1.7rem); }
+.me-editor.me-fs-smallest .me-line,
+.me-editor.me-fs-smallest .me-edit-box { font-size: clamp(0.85rem,2.4vw, 1.4rem); }
 /* Only show the quicksheet when there's room to the right of the main view. */
 @media (min-width: 1300px) { .me-legend { display: flex; } }
 /* Collapsed: slide it off to the left (over the editor) and dim it. */

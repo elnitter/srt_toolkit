@@ -11,15 +11,24 @@ folders were removed). Committed as `6e7de95`.
   `shared/srt-engine.js`, then lets you hand-edit the result.
 - **Word-selectable split**: subtitle shown as clickable Lato word chips; click
   a word to set the break point, `← / →` moves it word-by-word.
-- **Split** (`Enter`/`S`): splits into two subtitles with proportional timing.
-  Adds continuation dashes `– … –` across the break when it's a mid-sentence
-  continuation (matches srt-processor: dash when second part starts
-  lowercase/digit or first part ends in comma/ellipsis; **no dash** when the
-  first part ends a sentence `.?!:` or is already dashed).
+- **Split** (`Enter`/`S`): splits into two subtitles. SRT mode uses proportional
+  timing; JSON mode retimes both halves from the JSON word timing of the words
+  around the break. Adds continuation dashes `– … –` across the break when it's
+  a mid-sentence continuation (matches srt-processor: dash when second part
+  starts lowercase/digit or first part ends in comma/ellipsis; **no dash** when
+  the first part ends a sentence `.?!:` or is already dashed).
 - **Merge** (`M`): merges with the next subtitle, keeping the combined span.
-  **Merge with previous** (`N`): merges with the previous subtitle.
+  Continuation dashes at the seam are stripped so no doubled/orphaned `–` remain.
+   **Merge with previous** (`N`): merges with the previous subtitle.
+- **No overlap / frame grid**: subtitles never overlap — a ≥60ms gap
+  (rounded to 80ms @ 25fps) is always kept between neighbours. When a
+  timing edit would collide, the prev/next subtitle's boundary is shifted along.
+
+  All timing is snapped UP to the frame grid (40ms @ 25fps, adjustable via `F`).
 - **Edit mode** (`E`): in-place textarea; `Enter` saves (re-splits by visual
-  width), `Esc` cancels. Navigating away auto-exits edit mode.
+  width), `Esc` cancels. Navigating away auto-exits edit mode. The subtitle's
+  span is kept; in JSON mode unchanged words keep their word timing (new/changed
+  words carry no timing, so later moves touching them won't retime them).
 - **Undo/redo**: multi-step `⌘Z` undo / `⌘⇧Z` or `⌘Y` redo. (Plain-key handler
   ignores ⌘/Ctrl/Alt combos so `⌘Z` reaches undo, not the `Z` nudge.)
 - **Browser-history state**: every edit calls `history.pushState`, so
@@ -45,7 +54,8 @@ folders were removed). Committed as `6e7de95`.
   of the previous into the current; `Ø` moves the first word of the next into
   the current; `Æ` moves the last word of the current to the start of the next.
   Continuation dashes (`… –` / `– …`) are preserved/re-derived, so no doubled
-  or orphaned dashes.
+  or orphaned dashes. In JSON mode the affected subtitles' start/end are
+  recomputed from the moved words' JSON timings; SRT mode keeps existing times.
 - **Frame-step with ⇧**: `Z`/`X`/`C`/`V` nudge ±1 frame; `⇧Z`/`⇧X`/`⇧C`/`⇧V`
   nudge ±10 frames.
 - **Play controls**: `Space`/`Ctrl+Space` play/pause (seek to subtitle start);
@@ -61,11 +71,18 @@ folders were removed). Committed as `6e7de95`.
 - **Quicksheet sidebar**: collapsible shortcut panel floats to the right of the
   editor column (`left: calc(50% + 622px)`), shown only on wide screens (≥1300px);
   collapsed via `✕` or the `⌨ Shortcuts` tab. Collapse state persists. The sheet's
-  top edge is kept level with the main subtitle display top.
-- **Load SRT / Load video** buttons + drag-and-drop. Download SRT exports the
-  current subs. When a file is present the buttons read **Replace SRT…/Replace
-  video…**; the full video filename is shown with the "Last selected video: "
-  prefix (no SRT name shown).
+  top edge is kept level with the main subtitle display top. An **Options** section
+  at the top holds a font-size `<select>` that scales only the main two-line subtitle
+  display (`.me-editor .me-line` + the in-place edit box). Choice persists.
+- **Load SRT / Load video** buttons + drag-and-drop. **Load JSON** (a WhisperX /
+  Premiere transcript `{ segments[].words[] }`) builds the subtitles in JS from
+  the JSON alone — no SRT needed. Words carry their JSON word timings, and
+  word moves (`P/Å/Ø/Æ`) and splits retime the subtitles from those timings.
+  JSON words with no `end` get `end = start + duration`. No video is required
+  for JSON timing (video is only needed for the waveform / frame-nudge / play
+  UX). Download SRT exports the current subs. When a file is present the
+  buttons read **Replace SRT…/Replace JSON…/Replace video…**; the full video
+  filename is shown with the "Last selected video: " prefix (no SRT name shown).
 - **Empty list state**: when no subtitles are loaded the nav list shows an
   italic "No subtitles" placeholder.
 
@@ -74,13 +91,36 @@ folders were removed). Committed as `6e7de95`.
 - `shared/srt-engine.js` — auto-processing pipeline (parse, clean, visual-width
   two-line split, gap enforcement, continuation dashes). **Single source of
   truth shared with `srt-processor/`** — edit split logic here to affect both.
+  `splitTextIntoTwoLines` balances the two lines first and treats a grammatical
+  break as a *bonus* worth a limited number of pixels
+  (`LINE_GRAMMAR_PX_PER_POINT`), and never returns a line wider than
+  `MAX_LINE_PX`. Grammar must not outrank balance here — doing so is what
+  produced one-long-one-short lines.
+- `whisper-srt-builder/builder-core.js` — `buildSubtitleSRT` (grammatical
+  word-timed chunking). Now derives a word's `end = start + duration` when the
+  JSON omits `end`, and returns `chunks` (word-timed, pre-wrap units) alongside
+  the final SRT — the editor uses `chunks` to load word-timed subtitles.
+  `splitIntoChunks` picks the fewest chunks, then aims each chunk at an *equal
+  share* of the text still to place (so an early comma can't leave a three-word
+  subtitle), with grammar weighted heavily (`CHUNK_GRAMMAR_PX_PER_POINT`) since
+  a chunk boundary is a subtitle boundary.
+  **Note:** this file and `shared/srt-engine.js` are both plain `<script>`s in
+  the browser and share one global scope — top-level names must stay distinct
+  between them, or the page dies with a redeclaration error and JSON loading
+  silently stops working.
+  `whisper-srt-builder/browser.js` shims `global`/`module` so the CommonJS
+  builder loads via `<script>`.
 - `srt-manual-editor/editor-core.js` — model + ops (`moveBreak`, `setBreakAt`,
   `split` (+dashes), `mergeNext`, `mergePrevious`, `moveWordToPrevious`,
   `moveWordFromPrevious`, `moveWordToNext`, `moveWordFromNext` (dash-aware word
-transfer), `nudge`, `setBoundaryToCurrent`, `remove`, `setText`, `undo`/`redo`,
+  transfer), `nudge`, `setBoundaryToCurrent`, `remove`, `setText`, `undo`/`redo`,
   `playPause`, `playHere`, video sync, frame-step (`frameStep`, `setFrameMs`),
   audio buffer, history persistence, `videoName`/`setVideoName`/
-  `persistedVideoName`, `srtText`).
+  `persistedVideoName`, `srtText`, `source` (`'srt'`|`'json'`), `loadJSON`).
+  Word tokens are plain strings (SRT mode) or `{t,s,e}` objects (JSON mode,
+  seconds); `retimeSubtitle`/`timingOfTokens` recompute a subtitle's span from
+  its word timing after `P/Å/Ø/Æ` moves and on split. `setText` keeps the span
+  and carries timing onto unchanged words. Merges keep the combined span.
 - `srt-manual-editor/waveform.js` — decodes a video's audio to an `AudioBuffer`
   (`Waveform.decode`, with read-progress callback) and draws a zoomed window
   with subtitle-span markers (`Waveform.draw`). Peaks are computed per render,
@@ -88,7 +128,8 @@ transfer), `nudge`, `setBoundaryToCurrent`, `remove`, `setText`, `undo`/`redo`,
 - `srt-manual-editor/editor-shared.js` — file/video/drop/download/toast/keymap
   wiring (plain-key handler skips ⌘/Ctrl/Alt combos), `renderLegend` (grouped
   quicksheet), `bindLegendToggle` (collapsible sidebar, persisted),
-  `makeFloating` (drag/move/resize, persisted rect).
+  `makeFloating` (drag/move/resize, persisted rect). Loads `.json` (→
+  `SrtEditor.loadJSON`) and `.srt` by button or drag-and-drop.
 - `srt-manual-editor/app.js` — UI (list + word editor + palette), toolbar
   labels (`updateToolbarLabels`: Load/Replace + video name), `alignLegend`
   (quicksheet aligned to the editor top), `renderList` (incl. empty state).
@@ -129,8 +170,16 @@ pages boot, the editor starts empty (no dummy data), sample SRT + word chips
 render, load buttons open file pickers, split/merge/undo/redo round-trip, edit
 mode works, video seeks on selection, history push + restore works, split
 dashes are added only on mid-sentence continuations, and word moves across
-subtitle boundaries preserve dashes without doubling. Uses `getTextWidth` stub
-(visual width) + media/localStorage shims.
+subtitle boundaries preserve dashes without doubling. A second pass loads a
+WhisperX JSON through `loadJSON` and asserts the builder loads, word tokens
+carry `{t,s,e}` timing (end derived from duration), word moves + split retime
+from the JSON, and manual edits keep span + word timing for unchanged words.
+A third pass asserts the two-line split keeps both lines within `MAX_LINE_PX`
+and similar in length, while still preferring a grammatical break when it costs
+little balance. Uses `getTextWidth` stub (visual width) + media/localStorage
+shims. `loadPage` waits for the page's scripts to publish their globals rather
+than sleeping a fixed interval (the old fixed sleep raced and made the suite
+intermittently fail).
 
 ## Next steps (open questions / backlog)
 
@@ -153,3 +202,14 @@ subtitle boundaries preserve dashes without doubling. Uses `getTextWidth` stub
       add history entries — confirm that's the desired Back/Forward behavior.
 - [ ] Home page link exists; consider adding the Manual Editor description on
   the suite home.
+
+## Notes
+
+- JSON loading requires `window.SubtitleBuilder` (from
+  `whisper-srt-builder/browser.js` + `builder-core.js`, loaded on the page
+  after the shared engine). If a session was started before those scripts were
+  added, a **hard refresh** is needed — the browser may serve cached old JS
+  where `SubtitleBuilder` is missing and "Load JSON…" silently does nothing.
+- The subtitle builder (`builder-core.js`) is CommonJS; `browser.js` shims
+  `global`/`module`. Keep the shim when editing — `global.SrtEngine` is what
+  the builder reads its engine from.

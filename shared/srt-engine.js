@@ -234,43 +234,92 @@ function ensureGapsBetweenSubtitles(entries, stats, revert) {
     }
 }
 
-// ── Line splitting (visual width) ────────────────────────────────────────────
-// Font Lato 48px, threshold ~900px. Split as evenly as possible by width; prefer
-// second line >= first line on ties.
+// ── Line splitting (visual width + grammatical breaks) ────────────────────────
+// Font Lato 48px, one line's budget ~900px. Two lines of a subtitle should come
+// out roughly the SAME length — that balance is the primary goal. A grammatical
+// break point (sentence punctuation, commas, after "som", before common
+// conjunctions/subjunctions — Norwegian-focused, used across all the SRT tools)
+// is a *bonus* worth a limited number of pixels of imbalance, not an override:
+// it wins only when it costs little balance, so we never get the
+// one-long-one-short line a raw "grammar first" rule produces.
 
 const SPLIT_FONT = '48px Lato, sans-serif';
+const MAX_LINE_PX = 900;
+
+// How many pixels of extra imbalance a single grammar point is worth. A comma
+// break (80 pts) may cost up to ~176px of imbalance before a more balanced
+// non-grammatical break is preferred instead.
+const LINE_GRAMMAR_PX_PER_POINT = 2.2;
+
+// Good break points: split BEFORE these words (conjunctions/subjunctions).
+const SPLIT_BEFORE_CONJUNCTIONS = new Set([
+    'og', 'men', 'eller', 'for', 'så', 'at', 'hvis', 'fordi', 'når', 'dersom',
+    'mens', 'derfor', 'dessuten', 'likevel', 'altså', 'imidlertid', 'da',
+    'siden', 'om', 'dermed', 'derved', 'samtidig', 'uansett', 'riktignok',
+]);
+
+function _normLineWord(w) {
+    return String(w || '').toLowerCase().replace(/[.,;:!?…"']+$/g, '');
+}
+
+// Score a line break BEFORE word index i (i.e. after words[i - 1]). Higher is a
+// more grammatically natural break point; 0 means no grammatical preference.
+function lineBreakScore(words, i) {
+    const prev = words[i - 1] || '';
+    const next = words[i] || '';
+    const last = prev[prev.length - 1];
+    let score = 0;
+    if (last === '.' || last === '?' || last === '!') score = 100;
+    else if (last === ',' || last === ':' || last === ';') score = 80;
+    else if (_normLineWord(prev) === 'som') score = 70;
+    else if (SPLIT_BEFORE_CONJUNCTIONS.has(_normLineWord(next))) score = 60;
+    // Penalise single-word orphan lines at either end (strongly: prefer a
+    // balanced non-grammatical break over an orphaned single-word line).
+    if (i === 1) score -= 150;
+    if (words.length - i === 1 && next.trim().length <= 4) score -= 150;
+    return score;
+}
 
 function splitTextIntoTwoLines(text) {
     const words = text.split(' ').filter(w => w.length > 0);
     if (words.length <= 1) return text;
 
     const totalWidth = getTextWidth(words.join(' '), SPLIT_FONT);
-    if (totalWidth <= 900) return text;
+    if (totalWidth <= MAX_LINE_PX) return text;
 
-    const punctRe = /[,.!?–—-]$/;
-    const punctCandidates = [];
-    for (let i = 2; i <= words.length - 2; i++) {
-        const prev = words[i - 1];
-        if (punctRe.test(prev) && words.length - i === 1) punctCandidates.push(i);
-    }
-    const candidates = punctCandidates.length > 0
-        ? punctCandidates
-        : Array.from({ length: words.length - 1 }, (_, k) => k + 1);
+    // Two tiers:
+    //   1. Breaks where BOTH lines fit the line budget. Among those the cost is
+    //      the width imbalance minus the break's grammar bonus — balance leads,
+    //      grammar nudges.
+    //   2. If nothing fits (one very long word / very long text), fall back to
+    //      the break with the narrowest wide line, grammar as tiebreak.
+    let bestI = -1;
+    let bestCost = Infinity;
+    let fallbackI = 1;
+    let fallbackWidest = Infinity;
+    let fallbackCost = Infinity;
 
-    let bestSplit = candidates[0];
-    let bestScore = Infinity;
-
-    for (const i of candidates) {
+    for (let i = 1; i <= words.length - 1; i++) {
         const w1 = getTextWidth(words.slice(0, i).join(' '), SPLIT_FONT);
         const w2 = getTextWidth(words.slice(i).join(' '), SPLIT_FONT);
-        const score = Math.abs(w1 - w2) + (w1 > w2 ? 0.5 : 0);
-        if (score < bestScore) {
-            bestScore = score;
-            bestSplit = i;
+        // +0.5 on a longer first line keeps the old tie-break: prefer line 2 >= line 1.
+        const imbalance = Math.abs(w1 - w2) + (w1 > w2 ? 0.5 : 0);
+        const cost = imbalance - lineBreakScore(words, i) * LINE_GRAMMAR_PX_PER_POINT;
+        const widest = Math.max(w1, w2);
+
+        if (widest <= MAX_LINE_PX && cost < bestCost) {
+            bestCost = cost;
+            bestI = i;
+        }
+        if (widest < fallbackWidest || (widest === fallbackWidest && cost < fallbackCost)) {
+            fallbackWidest = widest;
+            fallbackCost = cost;
+            fallbackI = i;
         }
     }
 
-    return words.slice(0, bestSplit).join(' ') + '\n' + words.slice(bestSplit).join(' ');
+    const at = bestI !== -1 ? bestI : fallbackI;
+    return words.slice(0, at).join(' ') + '\n' + words.slice(at).join(' ');
 }
 
 // ── Full pipeline ────────────────────────────────────────────────────────────
@@ -424,6 +473,8 @@ window.SrtEngine = {
     cleanTextEntry, describeWhitespaceIssues, firstChangedPair,
     checkMissingApostrophes, endsWithSentencePunct, endsWithContinuationPunct,
     ensureGapsBetweenSubtitles, applyEditorShortcuts,
-    splitTextIntoTwoLines, SPLIT_FONT, processSRTText,
+    splitTextIntoTwoLines, lineBreakScore, SPLIT_FONT, MAX_LINE_PX,
+    SPLIT_BEFORE_CONJUNCTIONS,
+    processSRTText,
     MISSING_APOSTROPHE_WORDS,
 };

@@ -87,7 +87,42 @@ function shim(window) {
     }
 }
 
-async function loadPage(relPath, extraAssert) {
+// Wait until the page's <script src> tags have actually run. jsdom loads them
+// asynchronously, so a fixed sleep races under load and made the suite flaky
+// (SrtEngine/SubtitleBuilder intermittently undefined).
+async function waitForReady(window, ready, timeoutMs) {
+    const deadline = Date.now() + (timeoutMs || 10000);
+    if (window.document.readyState !== 'complete') {
+        await new Promise(r => {
+            window.addEventListener('load', r, { once: true });
+            setTimeout(r, Math.max(0, deadline - Date.now()));
+        });
+    }
+    while (!ready(window)) {
+        if (Date.now() > deadline) {
+            throw new Error(`page scripts not ready within ${timeoutMs || 10000}ms: ${relPathOf(window)}`);
+        }
+        await new Promise(r => setTimeout(r, 20));
+    }
+    // Let the page's own load/DOMContentLoaded handlers finish their first pass.
+    await new Promise(r => setTimeout(r, 20));
+}
+
+function relPathOf(window) {
+    try { return window.location.href; } catch (e) { return '(unknown page)'; }
+}
+
+// A page is ready when every script it declares has published its global.
+function defaultReady(window) {
+    if (!window.SrtEngine) return false;
+    const needsBuilder = !!window.document.querySelector('script[src*="builder-core"]');
+    if (needsBuilder && typeof window.SubtitleBuilder !== 'object') return false;
+    const needsEditor = !!window.document.querySelector('script[src*="editor-core"]');
+    if (needsEditor && !window.SrtEditor) return false;
+    return true;
+}
+
+async function loadPage(relPath, extraAssert, ready) {
     const errors = [];
     const vc = new VirtualConsole();
     vc.on('error', (...args) => errors.push(args.join(' ')));
@@ -107,7 +142,7 @@ async function loadPage(relPath, extraAssert) {
         },
     });
     const { window } = dom;
-    await new Promise(r => setTimeout(r, 250)); // let scripts run
+    await waitForReady(window, ready || defaultReady);
 
     const result = { window, dom, errors };
     if (extraAssert) extraAssert(result);
@@ -267,6 +302,199 @@ This one is far too short
         assert.ok(p1.includes('Tomorrow'), 'first word moved to previous subtitle');
         const p2 = window.SrtEditor.subText(window.SrtEditor.subs()[1]);
         assert.ok(!p2.includes('Tomorrow'), 'word removed from source subtitle');
+
+        // Merge strips continuation dashes at the seam (no doubled/orphaned dashes).
+        window.SrtEditor.loadSRT(
+            '1\n00:00:00,000 --> 00:00:04,000\nThe negotiations have been ongoing –\n\n' +
+            '2\n00:00:04,000 --> 00:00:06,000\n– for several weeks now',
+            't');
+        window.SrtEditor.setActive(0);
+        window.SrtEditor.mergeNext();
+        const mergedText = window.SrtEditor.subText(window.SrtEditor.subs()[0]);
+        assert.ok(mergedText.includes('ongoing for'), `merge concatenates across dash seam (got "${mergedText}")`);
+        assert.ok(!/–/.test(mergedText), `merge leaves no dashes (got "${mergedText}")`);
+
+        // Timing stays on the frame grid + never overlaps: nudging a start earlier
+        // pulls the prev's end along to keep the minimum gap (60ms → 80ms @ 25fps).
+        window.SrtEditor.loadSRT(
+            '1\n00:00:02,000 --> 00:00:03,000\nFirst subtitle here\n\n' +
+            '2\n00:00:03,000 --> 00:00:05,000\nSecond subtitle here',
+            't');
+        window.SrtEditor.setActive(1);
+        window.SrtEditor.nudge('start', -100);
+        const s1 = window.SrtEditor.subs()[0];
+        const s2 = window.SrtEditor.subs()[1];
+        assert.strictEqual(s1.endMs, 2840, 'prev end shifted earlier to keep the min gap (2920 - 80ms = 2840ms)');
+        assert.strictEqual(s2.startMs, 2920, 'nudged start rounds UP to the frame grid (2920ms)');
+        assert.ok(s2.startMs - s1.endMs >= 80, `min gap kept between neighbours (gap=${s2.startMs - s1.endMs}ms)`);
+        assert.ok(s1.endMs % 40 === 0 && s2.startMs % 40 === 0, 'boundaries stay on the frame grid');
+
+        // Options: font-size <select> in the quicksheet scales only the main editor lines.
+        const fontSel = doc.getElementById('meFontSize');
+        assert.ok(fontSel, 'Options font-size select present');
+        fontSel.value = 'small';
+        fontSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+        assert.ok(doc.querySelector('.me-editor').classList.contains('me-fs-small'), 'select applies the small class to the editor');
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-font-size'), 'small', 'font size persisted');
+        fontSel.value = 'default';
+        fontSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+        assert.ok(!doc.querySelector('.me-editor').classList.contains('me-fs-small'), 'default removes the class');
+    });
+}
+
+async function testJsonLoad() {
+    console.log('→ srt-manual-editor JSON loading + retiming');
+    await loadPage('srt-manual-editor/index.html', ({ window, errors }) => {
+        assert.strictEqual(typeof window.SubtitleBuilder, 'object', 'SubtitleBuilder (builder-core) loaded');
+        const jsonData = {
+            language: 'nb-no',
+            segments: [
+                { start: 1.0, duration: 2.0, words: [
+                    { text: 'Hei', start: 1.0, duration: 0.3 },
+                    { text: 'der', start: 1.3, duration: 0.4 },
+                    { text: 'dette', start: 1.7, duration: 0.3 },
+                    { text: 'er', start: 2.0, duration: 0.2 },
+                    { text: 'en', start: 2.2, duration: 0.3 },
+                    { text: 'test', start: 2.5, duration: 0.5 },
+                ]},
+{ start: 3.0, duration: 1.2, words: [
+                    { text: 'Neste', start: 3.0, duration: 0.4 },
+                    { text: 'setning', start: 3.4, duration: 0.5 },
+                    { text: 'her', start: 3.9, duration: 0.3 },
+                ]},
+{ start: 5.0, duration: 20.0, words: [
+                    { text: 'Vi', start: 5.0, duration: 0.2 },
+                    { text: 'må', start: 5.2, duration: 0.2 },
+                    { text: 'huske', start: 5.4, duration: 0.3 },
+                    { text: 'at', start: 5.7, duration: 0.2 },
+                    { text: 'det', start: 5.9, duration: 0.2 },
+                    { text: 'er', start: 6.1, duration: 0.2 },
+                    { text: 'mange', start: 6.3, duration: 0.3 },
+                    { text: 'ting', start: 6.6, duration: 0.3 },
+                    { text: 'vi', start: 6.9, duration: 0.2 },
+                    { text: 'trenger', start: 7.1, duration: 0.4 },
+                    { text: 'å', start: 7.5, duration: 0.2 },
+                    { text: 'gjøre', start: 7.7, duration: 0.3 },
+                    { text: 'for', start: 8.0, duration: 0.2 },
+                    { text: 'at', start: 8.2, duration: 0.2 },
+                    { text: 'det', start: 8.4, duration: 0.2 },
+                    { text: 'skal', start: 8.6, duration: 0.2 },
+                    { text: 'fungere', start: 8.8, duration: 0.4 },
+                    { text: 'sammen', start: 9.2, duration: 0.3 },
+                    { text: 'med', start: 9.5, duration: 0.2 },
+                    { text: 'hele', start: 9.7, duration: 0.2 },
+                    { text: 'teamet', start: 9.9, duration: 0.4 },
+                    { text: 'og', start: 10.3, duration: 0.2 },
+                    { text: 'alle', start: 10.5, duration: 0.2 },
+                    { text: 'de', start: 10.7, duration: 0.2 },
+                    { text: 'andre', start: 10.9, duration: 0.3 },
+                    { text: 'som', start: 11.2, duration: 0.2 },
+                    { text: 'jobber', start: 11.4, duration: 0.4 },
+                    { text: 'med', start: 11.8, duration: 0.2 },
+                    { text: 'oss', start: 12.0, duration: 0.2 },
+                    { text: 'hver', start: 12.2, duration: 0.2 },
+                    { text: 'eneste', start: 12.4, duration: 0.3 },
+                    { text: 'dag', start: 12.7, duration: 0.2 },
+                    { text: 'for', start: 12.9, duration: 0.2 },
+                    { text: 'å', start: 13.1, duration: 0.2 },
+                    { text: 'gjøre', start: 13.3, duration: 0.3 },
+                    { text: 'en', start: 13.6, duration: 0.2 },
+                    { text: 'forskjell', start: 13.8, duration: 0.4 },
+                ]},
+            ],
+        };
+        const n = window.SrtEditor.loadJSON(jsonData, 'sample');
+        console.log('JSON subs:');
+        window.SrtEditor.subs().forEach((s, i) => {
+            const parts = window.SrtEditor.subText(s).split('\n');
+            console.log(`  #${i}: "${parts[0]}" [${parts[0].length}] / "${parts[1] || ''}" [${(parts[1] || '').length}]`);
+        });
+        assert.ok(n >= 2, `JSON loaded subtitles (got ${n})`);
+        assert.strictEqual(window.SrtEditor.source(), 'json', 'source is json');
+        const chips = window.document.querySelectorAll('.me-word');
+        assert.ok(chips.length > 0, 'word chips rendered');
+        for (const c of chips) {
+            assert.ok(!c.textContent.includes('Object'), `chip renders text, not [object Object] ("${c.textContent}")`);
+        }
+        const s0 = window.SrtEditor.subs()[0];
+        const firstTok = [...s0.line1, ...s0.line2].find(t => typeof t === 'object');
+        assert.ok(firstTok && typeof firstTok.t === 'string', 'word token carries text');
+        assert.strictEqual(typeof firstTok.s, 'number', 'word token carries start timing');
+        assert.strictEqual(typeof firstTok.e, 'number', 'word token carries end timing (derived from duration)');
+
+        // Word move retimes from JSON timing (P/Å/Ø/Æ).
+        const a0start = window.SrtEditor.subs()[0].startMs;
+        const a1end = window.SrtEditor.subs()[1].endMs;
+        window.SrtEditor.setActive(0);
+        window.SrtEditor.moveWordFromNext(); // moves 'Neste' (3.0–3.4) from sub1 → sub0
+        assert.strictEqual(window.SrtEditor.subs()[0].startMs, a0start, 'retimed start unchanged (first word still Hei)');
+        assert.strictEqual(window.SrtEditor.subs()[0].endMs, 3400, 'sub0 end = end of moved word (3.4s)');
+        assert.strictEqual(window.SrtEditor.subs()[1].startMs, 3400, 'sub1 start = start of first remaining word (3.4s)');
+        assert.strictEqual(window.SrtEditor.subs()[1].endMs, a1end, 'sub1 end unchanged');
+
+        // Split retimes the two halves from word timing.
+        window.SrtEditor.loadJSON(jsonData, 'sample2');
+        window.SrtEditor.setActive(0);
+        window.SrtEditor.setBreakAt(2); // break after 'der'
+        window.SrtEditor.split();
+        const l1 = window.SrtEditor.subs()[0];
+        const l2 = window.SrtEditor.subs()[1];
+        assert.strictEqual(l1.startMs, 1000, 'split left start from first word');
+        assert.strictEqual(l1.endMs, 2000, 'split left end from last left word (dette 1.7+0.3s)');
+        assert.strictEqual(l2.startMs, 2000, 'split right start from first right word');
+        assert.strictEqual(l2.endMs, 3000, 'split right end from last word');
+
+        // Manual edit keeps the span AND keeps word timing for unchanged words.
+        window.SrtEditor.loadJSON(jsonData, 'sample3');
+        window.SrtEditor.setActive(0);
+        const startBefore = window.SrtEditor.subs()[0].startMs;
+        const endBefore = window.SrtEditor.subs()[0].endMs;
+        window.SrtEditor.setText('Hei der dette er ny tekst');
+        assert.strictEqual(window.SrtEditor.subs()[0].startMs, startBefore, 'edit keeps start span');
+        assert.strictEqual(window.SrtEditor.subs()[0].endMs, endBefore, 'edit keeps end span');
+        const toks = [...window.SrtEditor.subs()[0].line1, ...window.SrtEditor.subs()[0].line2];
+        const hei = toks.find(t => typeof t === 'object' && t.t === 'Hei');
+        assert.ok(hei && hei.s === 1.0, 'unchanged word kept its timing after edit');
+        const ny = toks.find(t => typeof t === 'object' && t.t === 'ny');
+        assert.ok(!ny || ny.s == null, 'new word has no timing after edit');
+    });
+}
+
+// Two lines of a subtitle must come out roughly the SAME length, and neither may
+// exceed the one-line budget. Regression guard for the grammar-first line split,
+// which put a comma/conjunction break ahead of balance and produced one long +
+// one very short line (e.g. "Det er sant," / "og derfor må vi ...").
+async function testLineBalance() {
+    console.log('→ srt-engine two-line split balance');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const E = window.SrtEngine;
+        const max = E.MAX_LINE_PX;
+        const W = (s) => window.getTextWidth(s, E.SPLIT_FONT);
+
+        // The shimmed measurer is 10px/char, so the budget is 90 characters.
+        const SAMPLES = [
+            'Det er sant, og derfor må vi gjøre noe helt annet med dette her nå enn det vi har gjort før',
+            'Jeg tror at vi må se på hele situasjonen på nytt igjen fra begynnelsen av for alt henger sammen',
+            'Vi har sett en kraftig økning i antall henvendelser, som betyr at flere trenger hjelp akkurat nå',
+            'Dette er en veldig lang setning helt uten noen form for tegnsetting i det hele tatt som fortsetter',
+        ];
+
+        for (const text of SAMPLES) {
+            const lines = E.splitTextIntoTwoLines(text).split('\n');
+            assert.strictEqual(lines.length, 2, `split into two lines: ${text}`);
+            const [w1, w2] = lines.map(W);
+            assert.ok(Math.max(w1, w2) <= max,
+                `neither line exceeds ${max}px (got ${w1}/${w2}): ${lines.join(' | ')}`);
+            assert.ok(Math.abs(w1 - w2) <= 300,
+                `lines are similar in length (got ${w1}/${w2}, diff ${Math.abs(w1 - w2)}): ${lines.join(' | ')}`);
+        }
+
+        // Grammar still wins when it costs little balance: a comma near the
+        // middle should be preferred over a marginally more even break.
+        const g = E.splitTextIntoTwoLines(
+            'Han sa at han skulle komme til møtet, men han kom aldri fram til huset vårt i går kveld likevel'
+        ).split('\n');
+        assert.ok(/,$/.test(g[0].trim()), `grammatical break still preferred, got: ${g.join(' | ')}`);
     });
 }
 
@@ -293,6 +521,8 @@ async function testProcessor() {
     let failed = 0;
     const checks = [
         ['srt-manual-editor/index.html', testManualEditor],
+        ['srt-manual-editor JSON + retiming', testJsonLoad],
+        ['srt-engine two-line split balance', testLineBalance],
         // processor covered inside testManualEditor? no — separate:
     ];
     for (const [label, fn] of checks) {

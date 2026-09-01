@@ -23,6 +23,7 @@
         frameMs: 40,            // 1 frame at 25 fps
         timingTarget: 'start',  // which boundary the frame-step keys move
         videoName: '',          // last loaded video file name (for resume prompt)
+        source: '',             // 'srt' | 'json' — how the current subs were loaded
     };
 
     // Undo/redo stacks — snapshots of { subs, active }. Cap to bound memory.
@@ -52,10 +53,43 @@
 
 
     // Shared word/time helpers -------------------------------------------------
+    // A word token is either a plain string (SRT mode, no timing) or an object
+    // { t, s, e } (JSON mode: text + word start/end in seconds). All ops go
+    // through the helpers below so both kinds interoperate.
+
     function wordsOf(text) {
         return String(text).replace(/\s+/g, ' ').trim().split(' ').filter(w => w.length > 0);
     }
-    function joinWords(arr) { return arr.join(' '); }
+    function tokText(tok) {
+        return typeof tok === 'string' ? tok : String(tok.t);
+    }
+    function tokS(tok) { return (tok && typeof tok === 'object' && typeof tok.s === 'number') ? tok.s : null; }
+    function tokE(tok) { return (tok && typeof tok === 'object' && typeof tok.e === 'number') ? tok.e : null; }
+    function setTokText(tok, text) {
+        if (tok && typeof tok === 'object') return { t: text, s: tok.s, e: tok.e };
+        return text;
+    }
+    function joinWords(arr) { return arr.map(tokText).join(' '); }
+
+    // Split a token array into two visual-width lines, preserving token objects
+    // (and their timing) across the break.
+    function splitTokensLines(tokens) {
+        if (tokens.length <= 1) return [tokens.slice(), []];
+        const texts = tokens.map(tokText);
+        const two = SrtEngine.splitTextIntoTwoLines(texts.join(' '));
+        const lines = two.split('\n');
+        if (lines.length < 2) return [tokens.slice(), []];
+        // The engine works on words; map the word count of line 1 back onto the
+        // token index, since a token's text may itself hold more than one word.
+        const n1 = lines[0].split(' ').filter(w => w.length > 0).length;
+        let seen = 0;
+        let cut = tokens.length;
+        for (let i = 0; i < texts.length; i++) {
+            seen += texts[i].split(' ').filter(w => w.length > 0).length;
+            if (seen >= n1) { cut = i + 1; break; }
+        }
+        return [tokens.slice(0, cut), tokens.slice(cut)];
+    }
 
     // Split a flat string into two visual-width lines.
     function defaultBreak(text) {
@@ -74,15 +108,17 @@
         if (!l1.length || !l2.length) return;
         const firstLine = joinWords(l1).trim();
         const secondLine = joinWords(l2).trim();
-        if (/[-–—]$/.test(l1[l1.length - 1])) return; // already dashed
+        if (/[-–—]$/.test(tokText(l1[l1.length - 1]))) return; // already dashed
         const isSentenceEnd = SrtEngine.endsWithSentencePunct(firstLine);
         const isCommaCont = SrtEngine.endsWithContinuationPunct(firstLine);
-        const fc = secondLine[0] || '';
+        const fc = tokText(l2[0] || '')[0] || '';
         const startsLower = fc !== '' && fc === fc.toLowerCase() && isNaN(parseInt(fc));
         const startsDigit = !isNaN(parseInt(fc));
         if (!isSentenceEnd && (isCommaCont || startsLower || startsDigit)) {
-            l1[l1.length - 1] = l1[l1.length - 1] + ' –';
-            l2[0] = '– ' + l2[0];
+            // Store dashes as standalone '–' tokens (same as ensureBoundaryDash) so
+            // merges can strip them cleanly whether they came from a split or a load.
+            l1.push('–');
+            l2.unshift('–');
         }
     }
 
@@ -107,6 +143,7 @@
             frameMs: state.frameMs,
             target: state.timingTarget,
             vn: state.videoName,
+            src: state.source,
         });
     }
     function deserializeState(str) {
@@ -122,6 +159,7 @@
             if (typeof d.frameMs === 'number' && d.frameMs > 0) state.frameMs = d.frameMs;
             if (d.target === 'start' || d.target === 'end') state.timingTarget = d.target;
             if (typeof d.vn === 'string') state.videoName = d.vn;
+            if (d.src === 'srt' || d.src === 'json') state.source = d.src;
             return true;
         } catch (e) { return null; }
     }
@@ -208,12 +246,84 @@
         });
         state.report = report;
         state.base = baseName || 'output';
+        state.source = 'srt';
         state.active = state.subs.length ? 0 : -1;
         if (state.videoEl && state.active >= 0) {
             state.videoEl.currentTime = state.subs[state.active].startMs / 1000;
         }
         refreshAll();
         // Establish the initial history entry (replace, not push).
+        if (window.history && typeof window.history.replaceState === 'function') {
+            try {
+                window.history.replaceState({ srt: serializeState() }, '');
+                try { window.localStorage.setItem(STORAGE_KEY, serializeState()); } catch (e) {}
+            } catch (e) {}
+        }
+        return state.subs.length;
+    };
+
+    // Recompute a subtitle's start/end from its word tokens' timings. Only
+    // applies when the tokens carry timing (JSON mode); SRT mode tokens are
+    // plain strings so nothing changes.
+    function timingOfTokens(tokens) {
+        const real = tokens.filter(t => !isDashToken(t));
+        const first = real.find(t => tokS(t) != null);
+        const last = real.reduce((acc, t) => (tokE(t) != null ? t : acc), null);
+        return {
+            s: first ? Math.round(tokS(first) * 1000) : null,
+            e: last ? Math.round(tokE(last) * 1000) : null,
+        };
+    }
+    function retimeSubtitle(s) {
+        if (!s) return false;
+        const t = timingOfTokens([...s.line1, ...s.line2]);
+        let changed = false;
+        if (t.s != null && t.s !== s.startMs) { s.startMs = t.s; changed = true; }
+        if (t.e != null && t.e !== s.endMs) { s.endMs = t.e; changed = true; }
+        if (s.endMs < s.startMs) { s.endMs = s.startMs; changed = true; }
+        return changed;
+    }
+
+    // Load subtitles from a WhisperX / Premiere transcript JSON (`segments[].words[]`).
+    // The JSON alone drives everything: the shared builder chunks it grammatically,
+    // word-timed, and we load the resulting chunks as the editor model with
+    // per-word timing attached, so word moves / splits retime from the JSON.
+    editor.loadJSON = function (jsonData, baseName) {
+        if (!window.SubtitleBuilder || typeof window.SubtitleBuilder.buildSubtitleSRT !== 'function') {
+            toast('JSON support not loaded (whisper-srt-builder missing)');
+            return 0;
+        }
+        const segs = (jsonData && jsonData.segments) || [];
+        if (!segs.length) { toast('No segments found in JSON'); return 0; }
+
+        const synthetic = segs.map((sg, i) => {
+            const text = (sg.words || []).map(w => String(w.text != null ? w.text : w.word || '').trim()).filter(Boolean).join(' ');
+            const sEnd = (typeof sg.end === 'number' ? sg.end : (typeof sg.start === 'number' && typeof sg.duration === 'number') ? sg.start + sg.duration : 0);
+            return `${i + 1}\n${SrtEngine.msToTime(Math.round((sg.start || 0) * 1000))} --> ${SrtEngine.msToTime(Math.round(sEnd * 1000))}\n${text}`;
+        }).join('\n\n');
+
+        const res = window.SubtitleBuilder.buildSubtitleSRT(jsonData, synthetic, {});
+        const chunks = res.chunks || [];
+        if (!chunks.length) { toast('No subtitles could be built from the JSON'); return 0; }
+
+        undoStack.length = 0;
+        redoStack.length = 0;
+        state.originalRaw = '';
+        state.subs = chunks.map((c) => {
+            const toks = (c.words || []).map(w => ({ t: String(w.t), s: w.s, e: w.e }));
+            const [l1, l2] = splitTokensLines(toks);
+            return { id: '', startMs: c.startMs, endMs: c.endMs, line1: l1, line2: l2 };
+        });
+        // Re-derive the continuation dashes the processor would add between cues.
+        for (let i = 0; i < state.subs.length - 1; i++) ensureBoundaryDash(state.subs[i], state.subs[i + 1]);
+        state.report = res.report;
+        state.base = baseName || 'output';
+        state.source = 'json';
+        state.active = state.subs.length ? 0 : -1;
+        if (state.videoEl && state.active >= 0) {
+            state.videoEl.currentTime = state.subs[state.active].startMs / 1000;
+        }
+        refreshAll();
         if (window.history && typeof window.history.replaceState === 'function') {
             try {
                 window.history.replaceState({ srt: serializeState() }, '');
@@ -266,8 +376,9 @@
         if (which !== 'start' && which !== 'end') which = 'start';
         const t = Math.round((state.videoEl.currentTime || 0) * 1000);
         commit();
-        if (which === 'start') s.startMs = Math.max(0, Math.min(t, s.endMs - 50));
-        else s.endMs = Math.max(s.startMs + 50, t);
+        if (which === 'start') s.startMs = Math.max(0, Math.min(t, s.endMs - MIN_GAP_MS));
+        else s.endMs = Math.max(s.startMs + MIN_GAP_MS, t);
+        resolveNeighbors(state.active);
         toast(`Set ${which} to ${SrtEngine.msToTime(which === 'start' ? s.startMs : s.endMs)}`);
         refreshAll();
         pushHistory();
@@ -282,6 +393,7 @@
     editor.originalRaw = () => state.originalRaw;
     editor.video = () => state.videoEl;
     editor.baseName = () => state.base;
+    editor.source = () => state.source;
 
     editor.subText = function (s) {
         const parts = [joinWords(s.line1)];
@@ -371,11 +483,29 @@
         commit();
         const newEnd = s.endMs;
         s.line1 = l1; s.line2 = [];
-        s.endMs = Math.max(cut, s.startMs + 100);
 
-        const newSub = { id: '', startMs: s.endMs, endMs: Math.max(s.endMs + 100, newEnd), line1: l2, line2: [] };
+        // JSON mode: retime both halves from their word tokens (the break point
+        // gets the timing of the words around it). SRT mode keeps the proportional cut.
+        const t1 = timingOfTokens(l1);
+        const t2 = timingOfTokens(l2);
+        const useTiming = (t1 && t1.s != null) || (t2 && t2.s != null);
+        if (useTiming && t1) {
+            if (t1.s != null) s.startMs = t1.s;
+            if (t1.e != null) s.endMs = t1.e;
+            if (s.endMs <= s.startMs) s.endMs = s.startMs + 100;
+        } else {
+            s.endMs = Math.max(cut, s.startMs + 100);
+        }
+        const start2 = (useTiming && t2 && t2.s != null) ? t2.s : Math.max(s.endMs, cut);
+        let end2 = (useTiming && t2 && t2.e != null) ? t2.e : Math.max(start2 + 100, newEnd);
+        if (end2 < start2) end2 = start2 + 100;
+
+        const newSub = { id: '', startMs: start2, endMs: end2, line1: l2, line2: [] };
         state.subs.splice(state.active + 1, 0, newSub);
         renumber();
+        // In SRT mode snap the halves to the frame grid + keep the min gap to the
+        // next subtitle. (JSON mode times come from word timing and are kept exact.)
+        if (!useTiming) resolveNeighbors(state.active + 1);
         toast('Split into two subtitles');
         editor.setActive(state.active + 1);
         refreshAll();
@@ -387,11 +517,13 @@
         const i = state.active;
         if (i < 0 || i >= state.subs.length - 1) { toast('No next subtitle to merge'); return; }
         const a = state.subs[i], b = state.subs[i + 1];
-        const [l1, l2] = defaultBreak(joinWords([...a.line1, ...a.line2, ...b.line1, ...b.line2]));
+        const combined = [...stripTrailingDashes([...a.line1, ...a.line2]), ...stripLeadingDashes([...b.line1, ...b.line2])];
+        const [l1, l2] = splitTokensLines(combined);
         const merged = { id: '', startMs: a.startMs, endMs: b.endMs, line1: l1, line2: l2 };
         commit();
         state.subs.splice(i, 2, merged);
         renumber();
+        resolveNeighbors(i);
         toast(`Merged #${i + 1} with next`);
         editor.setActive(i);
         refreshAll();
@@ -403,11 +535,13 @@
         const i = state.active;
         if (i <= 0) { toast('No previous subtitle to merge'); return; }
         const a = state.subs[i - 1], b = state.subs[i];
-        const [l1, l2] = defaultBreak(joinWords([...a.line1, ...a.line2, ...b.line1, ...b.line2]));
+        const combined = [...stripTrailingDashes([...a.line1, ...a.line2]), ...stripLeadingDashes([...b.line1, ...b.line2])];
+        const [l1, l2] = splitTokensLines(combined);
         const merged = { id: '', startMs: a.startMs, endMs: b.endMs, line1: l1, line2: l2 };
         commit();
         state.subs.splice(i - 1, 2, merged);
         renumber();
+        resolveNeighbors(i - 1);
         toast(`Merged #${i} with previous`);
         editor.setActive(i - 1);
         refreshAll();
@@ -421,18 +555,18 @@
     // boundary dash is re-derived after each move.
 
     // True when a token is a standalone dash.
-    const isDashToken = w => /^[–—]$/.test(String(w).trim());
+    const isDashToken = w => /^[–—]$/.test(tokText(w).trim());
     const realWordCount = s => [...s.line1, ...s.line2].filter(w => !isDashToken(w)).length;
     // Strip leading or trailing standalone-dash tokens from a word list.
     function stripLeadingDashes(arr) { while (arr.length && isDashToken(arr[0])) arr.shift(); return arr; }
     function stripTrailingDashes(arr) { while (arr.length && isDashToken(arr[arr.length - 1])) arr.pop(); return arr; }
-    // Split a flat word list into two visual-width lines (dashes already removed).
+    // Split a flat word list into two visual-width lines, preserving tokens
+    // (and their timing) across the break.
     function setLines(s, tokens) {
         if (tokens.length <= 1) { s.line1 = tokens.slice(); s.line2 = []; return; }
-        const two = SrtEngine.splitTextIntoTwoLines(tokens.join(' '));
-        const lines = two.split('\n');
-        s.line1 = wordsOf(lines[0]);
-        s.line2 = lines.length > 1 ? wordsOf(lines[1]) : [];
+        const [l1, l2] = splitTokensLines(tokens);
+        s.line1 = l1;
+        s.line2 = l2;
     }
     // Re-derive the continuation dash across the boundary prevS → nextS.
     function ensureBoundaryDash(prevS, nextS) {
@@ -443,10 +577,10 @@
         stripLeadingDashes(nb);
         if (!pa.length || !nb.length) return;
         const lastTok = pa[pa.length - 1];
-        if (/[-–—]$/.test(lastTok)) return;
-        const isSentenceEnd = SrtEngine.endsWithSentencePunct(pa.join(' '));
-        const isCommaCont = SrtEngine.endsWithContinuationPunct(pa.join(' '));
-        const fc = (nb[0] || '')[0];
+        if (/[-–—]$/.test(tokText(lastTok))) return;
+        const isSentenceEnd = SrtEngine.endsWithSentencePunct(joinWords(pa));
+        const isCommaCont = SrtEngine.endsWithContinuationPunct(joinWords(pa));
+        const fc = (tokText(nb[0] || '') || '')[0];
         const startsLower = fc !== '' && fc === fc.toLowerCase() && isNaN(parseInt(fc));
         const startsDigit = !isNaN(parseInt(fc));
         if (!isSentenceEnd && (isCommaCont || startsLower || startsDigit)) {
@@ -470,6 +604,7 @@
         pWords.push(word);
         setLines(p, pWords);
         ensureBoundaryDash(p, a);
+        retimeSubtitle(p); retimeSubtitle(a);
         toast('Moved first word to previous subtitle');
         refreshAll();
         pushHistory();
@@ -489,6 +624,7 @@
         aWords.unshift(word);
         setLines(a, aWords);
         ensureBoundaryDash(p, a);
+        retimeSubtitle(p); retimeSubtitle(a);
         toast('Moved last word from previous subtitle');
         refreshAll();
         pushHistory();
@@ -508,6 +644,7 @@
         aWords.push(word);
         setLines(a, aWords);
         ensureBoundaryDash(a, b);
+        retimeSubtitle(a); retimeSubtitle(b);
         toast('Moved first word from next subtitle');
         refreshAll();
         pushHistory();
@@ -527,18 +664,78 @@
         bWords.unshift(word);
         setLines(b, bWords);
         ensureBoundaryDash(a, b);
+        retimeSubtitle(a); retimeSubtitle(b);
         toast('Moved last word to next subtitle');
         refreshAll();
         pushHistory();
     };
+
+    // ── Gap + frame-grid enforcement ─────────────────────────────────────────
+    // Subtitles must never overlap: at least MIN_GAP_MS between neighbours. All
+    // timing is kept on the frame grid (round UP to the fps frame, 40ms @ 25fps).
+    const MIN_GAP_MS = 60;
+    function roundUpToFrame(ms) {
+        return Math.max(0, Math.ceil(ms / state.frameMs) * state.frameMs);
+    }
+
+    // After a timing edit on subtitle i, re-align the affected range: round to
+    // the frame grid, then shift the prev/next subtitles so the minimum gap holds
+    // (moving a start earlier shifts the prev's end; moving an end later shifts the
+    // next's start). Cascades outward so no overlap is ever introduced.
+
+    function resolveNeighbors(i) {
+        if (i < 0 || i >= state.subs.length) return;
+        // Min gap rounded UP to the frame grid (60ms → 80ms @ 25fps), so the
+        // gap between two grid-aligned boundaries stays a whole number of frames.
+        const gap = roundUpToFrame(MIN_GAP_MS);
+        const round = s => {
+            s.startMs = roundUpToFrame(s.startMs);
+            s.endMs = roundUpToFrame(s.endMs);
+            if (s.endMs <= s.startMs) s.endMs = roundUpToFrame(s.startMs + 100);
+        };
+        // Snap the affected subtitles to the frame grid first.
+        round(state.subs[i]);
+        if (i > 0) round(state.subs[i - 1]);
+        if (i < state.subs.length - 1) round(state.subs[i + 1]);
+        // Backward pass: shift prev ends earlier to keep the gap before i.
+        for (let k = i; k > 0; k--) {
+            const cur = state.subs[k];
+            const prev = state.subs[k - 1];
+            if (prev.endMs + gap > cur.startMs) {
+                const newEnd = cur.startMs - gap;
+                if (newEnd >= prev.startMs + gap) {
+                    prev.endMs = newEnd;
+                } else {
+                    // Prev can-t shrink further — push cur start later instead.
+                    cur.startMs = prev.endMs + gap;
+                    if (cur.endMs <= cur.startMs) cur.endMs = cur.startMs + gap;
+                }
+            }
+        }
+        // Forward pass: shift next starts later to keep the gap after i.
+        for (let k = i; k < state.subs.length - 1; k++) {
+            const cur = state.subs[k];
+            const nxt = state.subs[k + 1];
+            if (cur.endMs + gap > nxt.startMs) {
+                nxt.startMs = cur.endMs + gap;
+                if (nxt.endMs <= nxt.startMs) nxt.endMs = nxt.startMs + gap;
+            }
+        }
+    }
 
     // ── Nudge timing ─────────────────────────────────────────────────────────
     editor.nudge = function (which, deltaMs) {
         const s = editor.active();
         if (!s) return;
         commit();
-        if (which === 'start') s.startMs = Math.max(0, Math.min(s.startMs + deltaMs, s.endMs - 50));
-        else s.endMs = Math.max(s.startMs + 50, s.endMs + deltaMs);
+        if (which === 'start') s.startMs = Math.max(0, s.startMs + deltaMs);
+        else s.endMs = s.endMs + deltaMs;
+
+
+
+        // Moving the start/end shifts the prev/next timing to keep the gap + grid.
+
+        resolveNeighbors(state.active);
         toast(`Nudged ${which} ${deltaMs >= 0 ? '+' : ''}${Math.round(deltaMs)}ms`);
         refreshAll();
         pushHistory();
@@ -583,12 +780,30 @@
     editor.exitEdit = function () { editMode = false; refreshAll(); };
 
     // Replace the current subtitle's text with a free-form string (split by
-    // newlines, else re-split by visual width).
+    // newlines, else re-split by visual width). The subtitle's span is kept, and
+    // in JSON mode unchanged words keep their word timing (only words the user
+    // actually changed / added lose their timing).
     editor.setText = function (raw) {
         const s = editor.active();
         if (!s) return;
         commit();
-        const [l1, l2] = defaultBreak(raw.replace(/\s+/g, ' ').trim());
+        const newWords = wordsOf(raw.replace(/\s+/g, ' ').trim());
+        const oldToks = [...s.line1, ...s.line2].filter(t => !isDashToken(t));
+        // Greedy sequential match: carry an old token's timing onto the new word
+        // when the text matches (case + trailing punctuation tolerant).
+        const norm = t => tokText(t).toLowerCase().replace(/[.,;:!?…"']+$/g, '');
+        let oi = 0;
+        const newToks = newWords.map(w => {
+            for (let j = oi; j < oldToks.length; j++) {
+                if (norm(oldToks[j]) === norm(w)) {
+                    oi = j + 1;
+                    const sTok = tokS(oldToks[j]), eTok = tokE(oldToks[j]);
+                    return { t: w, s: sTok, e: eTok };
+                }
+            }
+            return w;
+        });
+        const [l1, l2] = splitTokensLines(newToks);
         s.line1 = l1; s.line2 = l2;
         editMode = false;
         toast('Text updated');
