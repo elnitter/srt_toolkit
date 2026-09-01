@@ -96,6 +96,23 @@
         renderNeighbour($('nextSub'), has && i < subs.length - 1 ? subs[i + 1] : null, 'next');
     }
 
+    // Autosave indicator. Every committed edit writes the session to
+    // localStorage; showing when that last happened makes it checkable instead
+    // of a matter of trust, and makes a failure impossible to miss.
+    function renderSavedAt(ts) {
+        const el = $('savedAt');
+        if (!el) return;
+        if (!ts) {
+            el.textContent = '⚠ not saved';
+            el.className = 'me-saved me-saved-bad';
+            return;
+        }
+        const d = new Date(ts);
+        const two = n => String(n).padStart(2, '0');
+        el.textContent = `saved ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+        el.className = 'me-saved';
+    }
+
     // JSON retiming state (T). Only shown for JSON imports — SRT word tokens
     // carry no timing, so there is nothing there for the toggle to switch off.
     function renderRetimeBadge() {
@@ -382,6 +399,7 @@
         onSelectChange: () => { if (SrtEditor.isEditing()) SrtEditor.exitEdit(); },
         // A project file carries its own option state — put it on the controls.
         onOptionsChanged: () => syncOptionUI(),
+        onSaved: ts => renderSavedAt(ts),
         toast: msg => SrtShell.toast(msg),
     });
 

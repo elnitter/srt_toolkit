@@ -1093,6 +1093,72 @@ async function testRetimeToggle() {
     });
 }
 
+// Autosave must not ride on the history write succeeding. Browsers rate-limit
+// pushState (Safari throws after ~100 calls in 30s); the save used to sit inside
+// the same try, so once pushState started throwing every later edit went
+// unsaved — silently — and "Load last session" restored a stale state.
+async function testAutosave() {
+    console.log('→ srt-manual-editor autosave survives a failing history write');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const KEY = 'srt-manual-editor-state';
+        const savedText = () => {
+            const d = JSON.parse(window.localStorage.getItem(KEY));
+            return d.subs.map(s => [...s.a, ...s.b].map(t => (typeof t === 'string' ? t : t.t)).join(' '));
+        };
+
+        Ed.loadSRT(`1
+00:00:01,000 --> 00:00:04,000
+Alle barn i Norge
+
+2
+00:00:05,000 --> 00:00:08,000
+har rett på beskyttelse
+`, 'autosave');
+        assert.ok(window.localStorage.getItem(KEY), 'loading a file saves the session');
+        assert.ok(Ed.lastSavedAt() > 0, 'the save timestamp is exposed');
+
+        // Every committed edit saves, not just some of them.
+        Ed.setActive(0);
+        Ed.remove();
+        assert.strictEqual(savedText().length, 1, 'a delete is saved immediately');
+        Ed.setActive(0);
+        Ed.setText('helt ny tekst her');
+        assert.ok(savedText()[0].startsWith('helt ny tekst'), 'a text edit is saved immediately');
+
+        // Now make the history API fail the way a rate-limited browser does.
+        const realPush = window.history.pushState;
+        window.history.pushState = () => { throw new Error('SecurityError: too many pushState calls'); };
+        try {
+            Ed.setText('etter at history feilet');
+            assert.ok(savedText()[0].startsWith('etter at history feilet'),
+                'edits are still saved when the history write throws');
+            // The surviving cue is the original #2, which started at 5000ms.
+            Ed.nudge('start', 200);
+            const d = JSON.parse(window.localStorage.getItem(KEY));
+            assert.strictEqual(d.subs[0].s, 5200, 'and later edits keep saving, not just the first');
+        } finally {
+            window.history.pushState = realPush;
+        }
+
+        // A storage failure is reported rather than swallowed.
+        const realSet = window.localStorage.setItem;
+        window.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+        let warned = '';
+        const realToast = window.SrtShell.toast;
+        window.SrtShell.toast = m => { warned = m; };
+        try {
+            Ed.setText('dette kan ikke lagres');
+        } finally {
+            window.localStorage.setItem = realSet;
+            window.SrtShell.toast = realToast;
+        }
+        assert.ok(/Autosave failed/i.test(warned), `a failed save warns the user (got "${warned}")`);
+        assert.strictEqual(window.document.getElementById('savedAt').textContent, '⚠ not saved',
+            'and the toolbar indicator shows it');
+    });
+}
+
 // A hand-adjusted span must reach the JSON word data, or the next operation that
 // retimes from the words would silently restore the transcript's timing. Editing
 // the text must then leave that adjusted span alone.
@@ -1284,6 +1350,7 @@ async function testProcessor() {
         ['click-a-word pushes the run out', testWordPush],
         ['R re-applies the line break', testRebalance],
         ['T toggles JSON retiming', testRetimeToggle],
+        ['autosave survives a failing history write', testAutosave],
         ['manual timing written back onto words', testTimingWriteBack],
         ['project export / import', testProjectRoundTrip],
         ['neighbour pull retimes from JSON', testNeighbourPullJson],

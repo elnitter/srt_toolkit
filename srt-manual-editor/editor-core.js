@@ -259,15 +259,73 @@
     let historyEnabled = true;
     editor.enableHistory = (on) => { historyEnabled = !!on; };
 
-    // Write current state to history (a new entry) + localStorage. Called after
-    // every committed edit, not on navigation.
-    function pushHistory() {
-        if (!historyEnabled || !window.history || typeof window.history.pushState !== 'function') return;
+    // ── Autosave ─────────────────────────────────────────────────────────────
+    // The localStorage write is what a reload restores from, so it must never be
+    // able to fail as a side effect of the history write. It used to sit INSIDE
+    // the same try as pushState: browsers rate-limit history writes (Safari
+    // throws after ~100 calls in 30s), so on a long editing session pushState
+    // began throwing, the shared catch swallowed it, and every edit from that
+    // point on went unsaved — silently.
+    let lastSaved = 0;
+    let saveFailed = false;
+    editor.lastSavedAt = () => lastSaved;
+
+    function saveLocal(data) {
         try {
-            const data = serializeState();
+            window.localStorage.setItem(STORAGE_KEY, data);
+            lastSaved = Date.now();
+            saveFailed = false;
+            if (cb.onSaved) cb.onSaved(lastSaved);
+            return true;
+        } catch (e) {
+            // Quota or a private-mode storage block. Say so once — silently
+            // losing the session is what this whole path exists to prevent.
+            if (!saveFailed) {
+                saveFailed = true;
+                toast('Autosave failed — use “Export project” to save your work');
+                if (cb.onSaved) cb.onSaved(0);
+            }
+            return false;
+        }
+    }
+
+    // Browsers cap history writes over a rolling window; past the cap they
+    // throw and (in some) kill the entry. Autosave must not depend on staying
+    // under it, so the budget only gates the pushState — Back/Forward loses
+    // granularity on a very long session, the saved state never does.
+    const HISTORY_WINDOW_MS = 30000;
+    const HISTORY_BUDGET = 80;
+    let historyWrites = [];
+    function historyBudgetLeft() {
+        const cutoff = Date.now() - HISTORY_WINDOW_MS;
+        historyWrites = historyWrites.filter(t => t > cutoff);
+        return historyWrites.length < HISTORY_BUDGET;
+    }
+
+    // Save the current state, and add a history entry for it when there is room.
+    // Called after every committed edit, not on navigation.
+    function pushHistory() {
+        const data = serializeState();
+        saveLocal(data);
+        if (!historyEnabled || !window.history || typeof window.history.pushState !== 'function') return;
+        if (!historyBudgetLeft()) return;
+        try {
             window.history.pushState({ srt: data }, '');
-            try { window.localStorage.setItem(STORAGE_KEY, data); } catch (e) {}
-        } catch (e) {}
+            historyWrites.push(Date.now());
+        } catch (e) {
+            // Rate-limited after all — stop trying for the rest of the window.
+            historyWrites = new Array(HISTORY_BUDGET).fill(Date.now());
+        }
+    }
+
+    // Establish the initial entry for a freshly loaded file: save, then replace
+    // (not push) the current history entry. Same split as pushHistory — the save
+    // must not ride on the history call succeeding.
+    function replaceHistory() {
+        const data = serializeState();
+        saveLocal(data);
+        if (!window.history || typeof window.history.replaceState !== 'function') return;
+        try { window.history.replaceState({ srt: data }, ''); } catch (e) {}
     }
 
     // Restore from a serialised state (history entry or storage), without
@@ -353,12 +411,7 @@
         }
         refreshAll();
         // Establish the initial history entry (replace, not push).
-        if (window.history && typeof window.history.replaceState === 'function') {
-            try {
-                window.history.replaceState({ srt: serializeState() }, '');
-                try { window.localStorage.setItem(STORAGE_KEY, serializeState()); } catch (e) {}
-            } catch (e) {}
-        }
+        replaceHistory();
         return state.subs.length;
     };
 
@@ -551,12 +604,7 @@
             state.videoEl.currentTime = state.subs[state.active].startMs / 1000;
         }
         refreshAll();
-        if (window.history && typeof window.history.replaceState === 'function') {
-            try {
-                window.history.replaceState({ srt: serializeState() }, '');
-                try { window.localStorage.setItem(STORAGE_KEY, serializeState()); } catch (e) {}
-            } catch (e) {}
-        }
+        replaceHistory();
         return state.subs.length;
     };
 
@@ -632,12 +680,7 @@
         }
         if (cb.onOptionsChanged) cb.onOptionsChanged();
         refreshAll();
-        if (window.history && typeof window.history.replaceState === 'function') {
-            try {
-                window.history.replaceState({ srt: serializeState() }, '');
-                try { window.localStorage.setItem(STORAGE_KEY, serializeState()); } catch (e) {}
-            } catch (e) {}
-        }
+        replaceHistory();
         return state.subs.length;
     };
 
@@ -647,7 +690,7 @@
     };
     editor.setVideoName = function (name) {
         state.videoName = name || '';
-        try { window.localStorage.setItem(STORAGE_KEY, serializeState()); } catch (e) {}
+        saveLocal(serializeState());
     };
     editor.videoName = () => state.videoName;
 

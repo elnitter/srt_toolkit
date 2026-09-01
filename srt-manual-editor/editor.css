@@ -418,6 +418,9 @@
 .me-editor-h .me-pos { font-weight: 700; font-size: 1rem; }
 .me-editor-h .me-time { font-family: monospace; color: var(--text-muted); font-size: .72rem; }
 .me-h-right { display: inline-flex; align-items: baseline; gap: 12px; }
+/* Autosave indicator in the toolbar. */
+.me-saved { font-size: .7rem; color: var(--text-muted); font-family: 'SF Mono', monospace; }
+.me-saved-bad { color: var(--error); font-weight: 700; }
 /* JSON retiming state (T) — a badge that is also the toggle. Both states are
    spelled out rather than shown as a lit/unlit dot: which one is "on" is not
    guessable, and getting it wrong silently changes every split. */

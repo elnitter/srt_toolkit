@@ -122,9 +122,22 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   timing to write to.
 - **Undo/redo**: multi-step `⌘Z` undo / `⌘⇧Z` or `⌘Y` redo. (Plain-key handler
   ignores ⌘/Ctrl/Alt combos so `⌘Z` reaches undo, not the `Z` nudge.)
-- **Browser-history state**: every edit calls `history.pushState`, so
-  Back/Forward steps through edits; the latest state persists to `localStorage`
-  (`srt-manual-editor-state`) and is restored on reload (`restorePersisted`).
+- **Autosave + browser-history state**: every committed edit saves the whole
+  session to `localStorage` (`srt-manual-editor-state`, restored by
+  `restorePersisted` via the resume banner) and adds a `history.pushState`
+  entry, so Back/Forward steps through edits.
+  **The two are deliberately independent** (`saveLocal` runs first, `pushState`
+  after, each with its own `try`). They used to share one `try`: browsers
+  rate-limit history writes — Safari throws after ~100 calls in 30 s — so on a
+  long session pushState began throwing, the shared `catch` swallowed it, and
+  **every edit from that point on went unsaved, silently**. That is what made
+  "Load last session" restore a stale state. Keep the save first and separately
+  guarded. A rolling budget (`HISTORY_BUDGET` per `HISTORY_WINDOW_MS`) now also
+  skips the pushState before the browser can reject it, so Back/Forward loses
+  granularity on a very long session but the saved state never does.
+  A failed save (quota, private mode) toasts once and shows `⚠ not saved` in the
+  toolbar rather than failing quietly; a good save shows `saved HH:MM:SS`
+  (`onSaved` → `renderSavedAt`, `editor.lastSavedAt`).
 - **Floating video**: fixed top-left; drag the `↘` corner to resize, drag
   elsewhere to move. Auto-skips to the active subtitle's start on selection
   change. **Size + position persist** to localStorage across sessions.
@@ -466,6 +479,10 @@ and hides for an SRT load. A project pass round-trips an edited session through
 transcript and the per-word timings) and then loads a hand-built project holding
 an off-grid span, a lopsided break, two touching cues and a dash-worthy boundary,
 asserting the pipeline left every one of them alone.
+An autosave pass asserts every committed edit reaches localStorage, that edits
+keep saving after `history.pushState` starts throwing (the rate-limit
+regression), and that a failing `localStorage.setItem` warns and shows
+`⚠ not saved` instead of being swallowed.
 A write-back pass nudges a cue's start, asserts the first word's timing followed
 it, edits the text (including that first word) and asserts the span held, then
 runs a retiming operation and asserts it kept the hand-set start rather than the
