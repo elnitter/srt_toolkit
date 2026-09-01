@@ -474,6 +474,16 @@
         });
     }
 
+    // ── Options: continuation dashes on/off ───────────────────────────────
+    // Applies to the whole pipeline (load, split, merge, word move) and is
+    // re-derived across the loaded subtitles immediately, so the effect is
+    // visible without re-importing. Undoable, so no confirmation is needed.
+    const dashEl = $('meDashes');
+    if (dashEl) {
+        dashEl.checked = SrtEditor.dashes();
+        dashEl.addEventListener('change', () => SrtEditor.setDashes(dashEl.checked));
+    }
+
     SrtShell.bindKeys({
         'ArrowDown': () => SrtEditor.next(),
         'ArrowUp': () => SrtEditor.prev(),

@@ -24,8 +24,9 @@
         timingTarget: 'start',  // which boundary the frame-step keys move
         videoName: '',          // last loaded video file name (for resume prompt)
         source: '',             // 'srt' | 'json' — how the current subs were loaded
-        density: 4,             // JSON import density stop (1..5, see DENSITY_LEVELS)
+        density: 3,             // JSON import density stop (1..5, see DENSITY_LEVELS)
         jsonData: null,         // last imported transcript JSON, kept for re-chunking
+        dashes: true,           // add continuation dashes (–) at cue boundaries
     };
 
     // ── JSON import density ──────────────────────────────────────────────────
@@ -33,28 +34,37 @@
     // transcript JSON is chunked. `budgetPx` is the total visual width one
     // subtitle may occupy: two lines of SrtEngine.MAX_LINE_PX (900px) = 1800px
     // is the widest a legal two-line subtitle can be, so no stop goes above it.
-    // Level 4 is the default and reproduces exactly what the importer did before
+    // Level 3 is the default and reproduces exactly what the importer did before
     // this option existed.
     //
-    // `mergeGapS` is the top stop's extra lever. The builder never chunks across
-    // a transcript segment boundary, so on a JSON whose own segments are shorter
-    // than the budget the width alone cannot fill a subtitle up. At level 5
-    // adjacent segments separated by no more than this many seconds are packed
-    // into one cue first (as long as they still fit the budget), so a subtitle
-    // can span them. The gap guard is what stops a merged cue from swallowing a
-    // long silence.
+    // Since the width is capped, the two stops above the default get their extra
+    // length another way: by packing whole transcript segments into one cue
+    // before it is chunked. The builder never chunks across a segment boundary,
+    // so on a JSON whose own segments are shorter than the budget the width
+    // alone cannot fill a subtitle up.
+    //   mergeGapS   — longest pause between two segments that may still be
+    //                 packed together (0 = never merge). The guard is what stops
+    //                 a merged cue from swallowing a long silence.
+    //   mergeSpanPx — how wide a merged cue may get. At level 4 it is one
+    //                 subtitle's worth, so merging only ever fuses short
+    //                 neighbours. Level 5 allows a long run, which lets the
+    //                 chunker repack the whole run and fill every subtitle to
+    //                 the budget — three 1000px segments become two full
+    //                 subtitles instead of three short ones.
     const DENSITY_LEVELS = [
-        { label: 'Shortest — most subtitles',   budgetPx: 700,  mergeGapS: 0 },
-        { label: 'Short',                       budgetPx: 1000, mergeGapS: 0 },
-        { label: 'Medium',                      budgetPx: 1350, mergeGapS: 0 },
-        { label: 'Full lines (default)',        budgetPx: 1800, mergeGapS: 0 },
-        { label: 'Longest — fewest subtitles',  budgetPx: 1800, mergeGapS: 1.0 },
+        { label: 'Shortest — most subtitles',   budgetPx: 700,  mergeGapS: 0,   mergeSpanPx: 0 },
+        { label: 'Short',                       budgetPx: 1250, mergeGapS: 0,   mergeSpanPx: 0 },
+        { label: 'Full lines (default)',        budgetPx: 1800, mergeGapS: 0,   mergeSpanPx: 0 },
+        { label: 'Long — packs short segments', budgetPx: 1800, mergeGapS: 1.0, mergeSpanPx: 1800 },
+        { label: 'Longest — fewest subtitles',  budgetPx: 1800, mergeGapS: 2.0, mergeSpanPx: 10800 },
     ];
-    const DEFAULT_DENSITY = 4;
+    const DEFAULT_DENSITY = 3;
     const DENSITY_KEY = 'srt-manual-editor-density';
+    const DASH_KEY = 'srt-manual-editor-dashes';
     try {
         const saved = parseInt(window.localStorage.getItem(DENSITY_KEY), 10);
         if (saved >= 1 && saved <= DENSITY_LEVELS.length) state.density = saved;
+        state.dashes = window.localStorage.getItem(DASH_KEY) !== '0';
     } catch (e) {}
 
     // Undo/redo stacks — snapshots of { subs, active }. Cap to bound memory.
@@ -136,6 +146,7 @@
     // comma/ellipsis, or the second line starts lowercase/digit). No dash is
     // added when the first line already ends in a dash.
     function applySplitDashes(l1, l2) {
+        if (!state.dashes) return;
         if (!l1.length || !l2.length) return;
         const firstLine = joinWords(l1).trim();
         const secondLine = joinWords(l2).trim();
@@ -270,7 +281,7 @@
 
     // ── Loading ──────────────────────────────────────────────────────────────
     editor.loadSRT = function (raw, baseName) {
-        const { entries, report } = SrtEngine.processSRTText(raw, { splitLines: true });
+        const { entries, report } = SrtEngine.processSRTText(raw, { splitLines: true, dashes: state.dashes });
         undoStack.length = 0;
         redoStack.length = 0;
         state.originalRaw = raw;
@@ -282,6 +293,9 @@
         state.report = report;
         state.base = baseName || 'output';
         state.source = 'srt';
+        // The engine skips ADDING dashes when the option is off; a source file
+        // that already carried them at a boundary still needs them stripped.
+        if (!state.dashes) syncBoundaryDashes();
         snapAllToFrameGrid();
         state.active = state.subs.length ? 0 : -1;
         if (state.videoEl && state.active >= 0) {
@@ -337,9 +351,10 @@
 
     // Group the transcript's segments into the cues the builder chunks. One cue
     // per segment, except at a density level with `mergeGapS`, where adjacent
-    // segments are packed together while the merged text still fits the width
-    // budget and the pause between them is short enough that the cue won't span
-    // a silence. Without this a subtitle can never grow past its segment.
+    // segments are packed together while the merged text stays inside
+    // `mergeSpanPx` and the pause between them is short enough that the cue
+    // won't span a silence. Without this a subtitle can never grow past its own
+    // segment.
     function groupSegments(segs, level) {
         const groups = [];
         for (const sg of segs) {
@@ -348,7 +363,7 @@
             if (prev && level.mergeGapS > 0) {
                 const gap = segStart(sg) - segEnd(prev[prev.length - 1]);
                 const width = getTextWidth(prev.concat([sg]).map(segText).join(' '), SrtEngine.SPLIT_FONT);
-                merge = gap <= level.mergeGapS && width <= level.budgetPx;
+                merge = gap <= level.mergeGapS && width <= level.mergeSpanPx;
             }
             if (merge) prev.push(sg);
             else groups.push([sg]);
@@ -378,6 +393,40 @@
         if (!state.jsonData) return 0;
         return editor.loadJSON(state.jsonData, state.base);
     };
+
+    // ── Continuation dashes on/off ───────────────────────────────────────────
+    // Whether the tools add the `– … –` pair across a mid-sentence cue boundary.
+    // Off means none are added on load, split, merge or word move.
+    editor.dashes = () => state.dashes;
+    editor.setDashes = function (on) {
+        const want = !!on;
+        if (want === state.dashes) return;
+        state.dashes = want;
+        try { window.localStorage.setItem(DASH_KEY, want ? '1' : '0'); } catch (e) {}
+        reapplyBoundaryDashes();
+    };
+    // Re-derive every boundary dash in the list for the current setting: strip
+    // the ones sitting at cue boundaries, then put them back if the option is
+    // on. Undoable (⌘Z), because turning the option off also removes a dash the
+    // source file itself carried at a boundary — a dialogue dash opening a cue
+    // reads the same as a continuation dash to the model.
+    function syncBoundaryDashes() {
+        for (let i = 0; i < state.subs.length - 1; i++) {
+            const a = state.subs[i], b = state.subs[i + 1];
+            const pa = a.line2.length ? a.line2 : a.line1;
+            stripTrailingDashes(pa);
+            stripLeadingDashes(b.line1);
+            if (state.dashes) ensureBoundaryDash(a, b);
+        }
+    }
+    function reapplyBoundaryDashes() {
+        if (!state.subs.length) return;
+        commit();
+        syncBoundaryDashes();
+        toast(state.dashes ? 'Continuation dashes added' : 'Continuation dashes removed');
+        refreshAll();
+        pushHistory();
+    }
 
     // Load subtitles from a WhisperX / Premiere transcript JSON (`segments[].words[]`).
     // The JSON alone drives everything: the shared builder chunks it grammatically,
@@ -682,6 +731,9 @@
         if (!pa.length || !nb.length) return;
         stripTrailingDashes(pa);
         stripLeadingDashes(nb);
+        // The strip above always runs, so an existing boundary dash is cleaned
+        // up even with the option off; only ADDING one is gated.
+        if (!state.dashes) return;
         if (!pa.length || !nb.length) return;
         const lastTok = pa[pa.length - 1];
         if (/[-–—]$/.test(tokText(lastTok))) return;

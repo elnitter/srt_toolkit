@@ -95,6 +95,9 @@
     border: 1px solid var(--border-strong); border-radius: 6px;
     padding: 3px 6px; cursor: pointer;
 }
+.me-opt-row input[type="checkbox"] {
+    width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--primary);
+}
 /* Slider option (subtitle length): label + value on one line, track below. */
 .me-opt-stack { flex-direction: column; align-items: stretch; gap: 6px; }
 .me-opt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }

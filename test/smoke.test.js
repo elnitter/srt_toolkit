@@ -569,7 +569,7 @@ async function testLineBalance() {
 }
 
 // The subtitle-length slider (JSON import only): 5 stops, level 1 = many short
-// subtitles, level 5 = fewest/longest. Level 4 is the default and reproduces the
+// subtitles, level 5 = fewest/longest. Level 3 is the default and reproduces the
 // chunking the importer did before the option existed. Changing it while a JSON
 // is loaded must warn first, because re-chunking discards every manual edit.
 function densityJson() {
@@ -579,12 +579,22 @@ function densityJson() {
         text.split(' ').forEach(w => { words.push({ text: w, start: +t.toFixed(3), duration: step }); t += step; });
         return { start, end: +t.toFixed(3), words };
     };
+    // a + b: two short neighbours — together they still fit one subtitle, so
+    // stops 4 and 5 both fuse them.
     const a = mk('Hei der dette er en liten test av lengden', 1.0, 0.3);
     const b = mk('Og her kommer en setning til rett etterpå', a.end + 0.2, 0.3);
+    // c: far too long for one subtitle at any stop, and isolated by long pauses.
     const c = mk('Vi må huske at det er mange ting vi trenger å gjøre for at det skal ' +
         'fungere sammen med hele teamet og alle de andre som jobber med oss hver ' +
         'eneste dag for å gjøre en forskjell for dem som trenger det aller mest', b.end + 3.0, 0.3);
-    return { segments: [a, b, c] };
+    // d/e/f: three close neighbours, each ~one line. No PAIR of them fits a
+    // single subtitle, so stop 4 (which may only merge up to one subtitle's
+    // worth) leaves all three alone; stop 5 packs the whole run and lets the
+    // chunker repack it into fewer, fuller subtitles.
+    const d = mk('Vi ser at antallet henvendelser har økt kraftig i løpet av det siste året her i landet vårt akkurat nå', c.end + 5.0, 0.3);
+    const e = mk('Det betyr at flere mennesker trenger hjelp fra oss enn det vi faktisk hadde regnet med på forhånd i år', d.end + 0.5, 0.3);
+    const f = mk('Derfor må vi finne ut hvordan vi best kan møte behovet uten å miste noen viktige detaljer på veien nå', e.end + 0.5, 0.3);
+    return { segments: [a, b, c, d, e, f] };
 }
 
 async function testDensity() {
@@ -594,7 +604,7 @@ async function testDensity() {
         const doc = window.document;
         const json = densityJson();
 
-        assert.strictEqual(Ed.density(), 4, 'default stop is 4 (the pre-existing chunking)');
+        assert.strictEqual(Ed.density(), 3, 'default stop is 3 (the pre-existing chunking)');
         assert.strictEqual(Ed.densityLevels().length, 5, 'five stops');
 
         // Counts must never grow as the slider moves toward "longer", and the
@@ -611,23 +621,28 @@ async function testDensity() {
             assert.ok(counts[i] <= counts[i - 1],
                 `stop ${i + 1} never makes more subtitles than stop ${i} (${counts.join(',')})`);
         }
-        assert.ok(counts[0] > counts[3], `minimum gives more subtitles than the default (${counts[0]} vs ${counts[3]})`);
-        assert.ok(counts[4] < counts[3], `maximum gives fewer subtitles than the default (${counts[4]} vs ${counts[3]})`);
+        assert.ok(counts[0] > counts[2], `minimum gives more subtitles than the default (${counts[0]} vs ${counts[2]})`);
+        assert.ok(counts[3] < counts[2], `stop 4 gives fewer subtitles than the default (${counts[3]} vs ${counts[2]})`);
+        assert.ok(counts[4] < counts[3], `maximum gives fewer subtitles still (${counts[4]} vs ${counts[3]})`);
         assert.ok(longest[4] > longest[0], `maximum puts more text in a subtitle than the minimum (${longest[4]} vs ${longest[0]})`);
 
-        // Level 5 is the only stop that packs across transcript segments.
-        Ed.setDensity(5);
+        // Stops 4 and 5 are the ones that pack across transcript segments.
+        Ed.setDensity(3);
+        Ed.loadJSON(json, 'density');
+        assert.ok(!/Og her/.test(Ed.subText(Ed.subs()[0])),
+            'the default never merges across a segment boundary');
+        Ed.setDensity(4);
         Ed.loadJSON(json, 'density');
         assert.ok(/Hei der/.test(Ed.subText(Ed.subs()[0])) && /Og her/.test(Ed.subText(Ed.subs()[0])),
-            'maximum merges two short adjacent segments into one subtitle');
+            'stop 4 merges two short adjacent segments into one subtitle');
 
         // Back to the default, then drive the UI.
-        Ed.setDensity(4);
+        Ed.setDensity(3);
         const n0 = Ed.loadJSON(json, 'density');
         const slider = doc.getElementById('meDensity');
         const overlay = doc.getElementById('denOverlay');
         assert.ok(slider && overlay, 'density slider + confirm dialog present');
-        assert.strictEqual(slider.value, '4', 'slider starts at the saved stop');
+        assert.strictEqual(slider.value, '3', 'slider starts at the saved stop');
         assert.strictEqual(doc.getElementById('meDensityLabel').textContent, Ed.densityLabel(),
             'slider shows the current stop name');
 
@@ -637,12 +652,12 @@ async function testDensity() {
         assert.ok(!overlay.classList.contains('hidden'), 'changing the length warns before rebuilding');
         assert.ok(/lost/i.test(doc.getElementById('denMsg').textContent), 'the warning says the manual changes are lost');
         assert.strictEqual(Ed.count(), n0, 'nothing rebuilt while the warning is open');
-        assert.strictEqual(Ed.density(), 4, 'density unchanged while the warning is open');
+        assert.strictEqual(Ed.density(), 3, 'density unchanged while the warning is open');
 
         // Cancel puts the slider back.
         doc.getElementById('denCancel').click();
         assert.ok(overlay.classList.contains('hidden'), 'cancel closes the warning');
-        assert.strictEqual(slider.value, '4', 'cancel restores the slider');
+        assert.strictEqual(slider.value, '3', 'cancel restores the slider');
         assert.strictEqual(Ed.count(), n0, 'cancel leaves the subtitles alone');
 
         // Confirming rebuilds at the new stop and persists the choice.
@@ -656,10 +671,70 @@ async function testDensity() {
         // With an SRT loaded there is nothing to re-chunk: the stop is just saved.
         Ed.loadSRT('1\n00:00:01,000 --> 00:00:03,000\nHei der\n', 'srt');
         assert.ok(!Ed.canRebuildJSON(), 'an SRT load clears the re-chunkable JSON');
-        slider.value = '3';
+        slider.value = '2';
         slider.dispatchEvent(new window.Event('change', { bubbles: true }));
         assert.ok(overlay.classList.contains('hidden'), 'no warning when there is no JSON to rebuild');
-        assert.strictEqual(Ed.density(), 3, 'stop saved for the next import');
+        assert.strictEqual(Ed.density(), 2, 'stop saved for the next import');
+    });
+}
+
+// The continuation-dash checkbox gates every place a `–` is added — the SRT
+// pipeline on load, splits, and word moves across a boundary — and re-derives
+// the dashes already in the list when it is toggled.
+async function testDashOption() {
+    console.log('→ srt-manual-editor continuation-dash option');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const doc = window.document;
+        // Cue 1 ends in a comma and cue 2 continues it: the pipeline's dash case.
+        const srt = `1
+00:00:01,000 --> 00:00:04,000
+Alle barn i Norge har rett på beskyttelse,
+
+2
+00:00:04,500 --> 00:00:07,500
+og det er noe vi alle sammen må ta på største alvor
+`;
+        const box = doc.getElementById('meDashes');
+        assert.ok(box, 'dash checkbox present');
+        assert.strictEqual(Ed.dashes(), true, 'dashes on by default');
+        assert.strictEqual(box.checked, true, 'checkbox reflects the setting');
+
+        Ed.loadSRT(srt, 'dash');
+        const hasDash = () => /–/.test(Ed.srtText());
+        assert.ok(hasDash(), 'dashes added on load when the option is on');
+
+        // Unchecking strips the ones already in the list…
+        box.checked = false;
+        box.dispatchEvent(new window.Event('change', { bubbles: true }));
+        assert.strictEqual(Ed.dashes(), false, 'checkbox turns the option off');
+        assert.ok(!hasDash(), 'existing boundary dashes removed');
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-dashes'), '0', 'setting persisted');
+
+        // …and it is undoable.
+        Ed.undo();
+        assert.ok(hasDash(), 'removing the dashes is undoable');
+        Ed.redo();
+        assert.ok(!hasDash(), 'and redoable');
+
+        // With the option off nothing re-adds them: not a load, not a split.
+        Ed.loadSRT(srt, 'dash2');
+        assert.ok(!hasDash(), 'no dashes added on load when the option is off');
+        Ed.setActive(0);
+        Ed.setBreakAt(2);
+        Ed.split();
+        assert.ok(!hasDash(), 'no dashes added on split when the option is off');
+        Ed.setActive(1);
+        Ed.moveWordToPrevious();
+        assert.ok(!hasDash(), 'no dashes added on a word move when the option is off');
+
+        // Turning it back on re-derives them across the whole list.
+        box.checked = true;
+        box.dispatchEvent(new window.Event('change', { bubbles: true }));
+        assert.strictEqual(Ed.dashes(), true, 'checkbox turns the option back on');
+        assert.ok(hasDash(), 'dashes re-derived across the list');
+        // No doubled or orphaned dashes came out of the round trip.
+        assert.ok(!/–\s*–/.test(Ed.srtText().replace(/\n/g, ' ')), 'no doubled dashes');
     });
 }
 
@@ -690,6 +765,7 @@ async function testProcessor() {
         ['srt-engine two-line split balance', testLineBalance],
         ['frame-grid alignment', testFrameGrid],
         ['JSON import density', testDensity],
+        ['continuation-dash option', testDashOption],
         // processor covered inside testManualEditor? no — separate:
     ];
     for (const [label, fn] of checks) {

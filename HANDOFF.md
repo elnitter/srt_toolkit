@@ -17,9 +17,11 @@ model is not what the user wants. Do not build on it until that is settled.
    JSON is loaded re-chunks from scratch and therefore **warns first** — a
    confirm dialog spelling out that every manual edit and the undo history go
    away.
-2. **Subtitle display restyled** — the `.me-screen` frame is now white with a
+2. **Continuation-dash checkbox** — turns the `– … –` pair off across the whole
+   pipeline, and re-derives the dashes in the loaded list when toggled.
+3. **Subtitle display restyled** — the `.me-screen` frame is now white with a
    2px black border and black text (was a dark "video screen" look).
-3. **Line balance fixed.** `splitTextIntoTwoLines` ranked grammatical break
+4. **Line balance fixed.** `splitTextIntoTwoLines` ranked grammatical break
    points *above* balance, so any comma/conjunction won outright no matter how
    lopsided the result — JSON loads produced `"Det er sant,"` / `"og derfor må
    vi gjøre noe helt annet med dette her nå"` (257px vs 1129px), and nothing
@@ -29,9 +31,9 @@ model is not what the user wants. Do not build on it until that is settled.
    left a three-word subtitle before a full one. Measured end-to-end on a JSON
    build: average line imbalance 86px → 71px, worst 872px → 156px, over-budget
    lines 1 → 0.
-4. **Combined SRT/JSON picker** — one button and one file input for both.
-5. **Video-subtitle display frame** (`.me-screen`) sized from a reference line.
-6. **Frame-grid snapping on load** — off-grid timecodes like `00:01:09,032`
+5. **Combined SRT/JSON picker** — one button and one file input for both.
+6. **Video-subtitle display frame** (`.me-screen`) sized from a reference line.
+7. **Frame-grid snapping on load** — off-grid timecodes like `00:01:09,032`
    used to survive until a cue was hand-edited. See the frame-grid feature note.
 
 A behaviour change worth knowing: word moves and JSON-mode splits now enforce
@@ -114,8 +116,9 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   collapsed via `✕` or the `⌨ Shortcuts` tab. Collapse state persists. The sheet's
   top edge is kept level with the main subtitle display top. An **Options** section
   at the top holds a font-size `<select>` that scales only the main two-line subtitle
-  display (`.me-editor .me-line` + the in-place edit box), and the 5-stop
-  **subtitle length** slider for JSON import (below). Both choices persist.
+  display (`.me-editor .me-line` + the in-place edit box), the 5-stop
+  **subtitle length** slider for JSON import, and the **continuation dashes**
+  checkbox (both below). All three choices persist.
   (The sizes the `<select>` scales are the flagged ones — see backlog.)
   Note the whole quicksheet — and therefore both options — is hidden below
   1300px, same as before.
@@ -136,19 +139,26 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 - **Subtitle length (JSON import only)**: a 5-stop slider in the quicksheet's
   Options section. Left = more, shorter subtitles; right = fewer, longer ones.
   Each stop is a *total visual width budget* for one subtitle
-  (`DENSITY_LEVELS` in `editor-core.js`): 700 / 1000 / 1350 / 1800 / 1800 px.
+  (`DENSITY_LEVELS` in `editor-core.js`): 700 / 1250 / 1800 / 1800 / 1800 px.
   **1800px is the hard ceiling** — it is two lines of the engine's 900px
   `MAX_LINE_PX`, so no stop can produce an illegally wide line.
-  **Stop 4 is the default and reproduces exactly what the importer did before
-  the option existed.** Because the ceiling is fixed, stop 5 buys its extra
-  length a different way: `mergeGapS`. The builder never chunks across a
-  transcript segment boundary, so on a JSON whose own segments are shorter than
-  the budget the width alone can't fill a subtitle up; at stop 5 adjacent
-  segments ≤1.0 s apart are packed into one cue first (if they still fit the
-  budget). Stops 1–4 never cross a segment boundary. A consequence worth
-  knowing: on a JSON with long segments stops 4 and 5 can come out identical,
-  and on one with very short segments stops 1–3 can, since the segment
-  structure, not the budget, is then the binding constraint.
+  **Stop 3 is the default and reproduces exactly what the importer did before
+  the option existed.** Because the width ceiling is fixed, the two stops above
+  the default get their extra length by packing whole transcript segments into
+  one cue *before* it is chunked — the builder never chunks across a segment
+  boundary, so on a JSON whose own segments are shorter than the budget the
+  width alone can't fill a subtitle up. Two knobs control the packing:
+  - `mergeGapS` — longest pause between two segments that may still be packed
+    together (stop 4: 1.0 s, stop 5: 2.0 s; 0 = never, stops 1–3).
+  - `mergeSpanPx` — how wide a merged cue may get. Stop 4 allows one subtitle's
+    worth (1800px), so it only ever fuses short neighbours. Stop 5 allows a long
+    run (10800px), which lets the chunker repack the whole run: three 1000px
+    segments become two full subtitles instead of three short ones. This is what
+    makes stop 5 land below stop 4 even though both share the 1800px ceiling.
+
+  A consequence worth knowing: which stops actually differ depends on the JSON's
+  segment structure, since that — not the budget — is often the binding
+  constraint. On the test fixture the five stops give 12 → 7 → 7 → 6 → 5.
   The stop is applied at import and persists (`srt-manual-editor-density`).
   Changing it **while a JSON is loaded** re-chunks the transcript from scratch,
   so a confirm dialog warns that every manual change (splits, merges, moved
@@ -156,6 +166,20 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   re-chunkable JSON in memory — an SRT is loaded, or the session was restored
   from localStorage, which keeps the subtitles but not the source JSON — the
   stop is simply saved for the next import and no warning is shown.
+- **Continuation dashes on/off**: a checkbox in the same Options section
+  (`srt-manual-editor-dashes`, on by default) gating every place a `–` is added
+  — the engine pipeline on load (`processSRTText`'s new `dashes` option),
+  `applySplitDashes` on split, and `ensureBoundaryDash` after word moves and on
+  JSON load. Stripping an existing boundary dash is *never* gated, only adding
+  one, so the two directions can't fight. Toggling it re-derives the dashes
+  across the loaded list immediately (`syncBoundaryDashes`) rather than waiting
+  for a re-import, and that is **undoable** — which matters, because turning it
+  off also removes a dash the source file itself carried at a cue boundary: a
+  dialogue dash opening a cue is indistinguishable from a continuation dash to
+  the model. `processSRTText` with `dashes: false` still *reports* the
+  continuations, it just doesn't write the dashes into the text, so
+  srt-processor's report is unaffected (it never passes the option, and the
+  default is on).
 
 ## Architecture
 
@@ -167,6 +191,9 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   (`LINE_GRAMMAR_PX_PER_POINT`), and never returns a line wider than
   `MAX_LINE_PX`. Grammar must not outrank balance here — doing so is what
   produced one-long-one-short lines.
+  `processSRTText` takes a `dashes` option (default true) that suppresses
+  writing the `– … –` continuation pair while still reporting it; the editor
+  passes the checkbox through, srt-processor doesn't pass it at all.
 - `whisper-srt-builder/builder-core.js` — `buildSubtitleSRT` (grammatical
   word-timed chunking). Now derives a word's `end = start + duration` when the
   JSON omits `end`, and returns `chunks` (word-timed, pre-wrap units) alongside
@@ -189,7 +216,8 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   audio buffer, history persistence, `videoName`/`setVideoName`/
   `persistedVideoName`, `srtText`, `source` (`'srt'`|`'json'`), `loadJSON`,
   `density`/`setDensity`/`densityLabel`/`densityLevels`, `canRebuildJSON`,
-  `rebuildFromJSON`). `DENSITY_LEVELS` + `groupSegments` live here: the level's
+  `rebuildFromJSON`, `dashes`/`setDashes`). `DENSITY_LEVELS` + `groupSegments`
+  live here: the level's
   `budgetPx/2` is handed to the builder as `maxLinePx`, and `groupSegments`
   builds the synthetic SRT cues the builder matches against (one per transcript
   segment, or several packed together at the top stop). `state.jsonData` holds
@@ -279,7 +307,10 @@ length slider moves right, that the two ends differ in both count and longest
 subtitle, that only stop 5 merges two short adjacent segments, and that the UI
 warns before re-chunking (cancel restores the slider and touches nothing;
 confirm rebuilds and persists), while an SRT load leaves nothing to re-chunk so
-no warning appears. Uses `getTextWidth` stub (visual width) + media/localStorage
+no warning appears. A dash pass asserts the checkbox strips the dashes already
+in the list (undoably), that nothing re-adds them while off — not a load, a
+split or a word move — and that turning it back on re-derives them without
+doubling. Uses `getTextWidth` stub (visual width) + media/localStorage
 shims. `loadPage` waits for the page's scripts to publish their globals rather
 than sleeping a fixed interval (the old fixed sleep raced and made the suite
 intermittently fail).
@@ -307,8 +338,9 @@ intermittently fail).
       editor; floating video top-left may overlap on small screens — consider a
       dock/close toggle). Browser-test the quicksheet float/collapse, the
       drag-resize + move + play of the floating video, and the resume banner.
-      Also the new subtitle-length slider (drag feel, warning dialog) and the
-      white/black subtitle frame against the white editor card.
+      Also the new subtitle-length slider (drag feel, warning dialog), the
+      continuation-dash checkbox, and the white/black subtitle frame against the
+      white editor card.
 - [ ] **Drag-edit timing on the waveform**: frame-step keys + markers exist;
       adding draggable markers on the waveform strip would be a natural next
       step for re-timing.

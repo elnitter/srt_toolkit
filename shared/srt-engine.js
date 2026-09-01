@@ -323,13 +323,17 @@ function splitTextIntoTwoLines(text) {
 }
 
 // ── Full pipeline ────────────────────────────────────────────────────────────
-// options: { splitLines, ignoreLineBreaks, revert: Set<string> }
+// options: { splitLines, ignoreLineBreaks, dashes, revert: Set<string> }
+//   dashes — add the `– … –` continuation pair across a mid-sentence cue
+//            boundary. Defaults to true; false still REPORTS the continuations,
+//            it just doesn't write the dashes into the text.
 // Returns { entries, report } where report mirrors the srt-processor report data.
 
 function processSRTText(input, options) {
     const opts = options || {};
     const splitLines = opts.splitLines !== false;
     const ignoreLineBreaks = !!opts.ignoreLineBreaks;
+    const addDashes = opts.dashes !== false;
     const revert = opts.revert || new Set();
 
     const report = {
@@ -432,7 +436,7 @@ function processSRTText(input, options) {
         const startsCap = /^[A-Z]/.test(firstNxtLine.trim());
 
         if (isCommaCont) {
-            if (!revert.has(`commaCont:${cur.id}`)) {
+            if (addDashes && !revert.has(`commaCont:${cur.id}`)) {
                 if (!/[-–—]$/.test(lastLine.trim())) curLines[curLines.length - 1] += ' –';
                 if (!/^[-–—]/.test(firstNxtLine.trim())) nxtLines[0] = '– ' + nxtLines[0].trim();
                 cur.text = curLines.join('\n');
@@ -444,7 +448,7 @@ function processSRTText(input, options) {
                 startLine: nxtLines[0],
             });
         } else if (!isSentenceEnd && (startsLower || startsDigit)) {
-            if (!revert.has(`commaCont:${cur.id}`)) {
+            if (addDashes && !revert.has(`commaCont:${cur.id}`)) {
                 if (!/[-–—]$/.test(lastLine.trim())) curLines[curLines.length - 1] += ' –';
                 if (!/^[-–—]/.test(firstNxtLine.trim())) nxtLines[0] = '– ' + nxtLines[0].trim();
                 cur.text = curLines.join('\n');
