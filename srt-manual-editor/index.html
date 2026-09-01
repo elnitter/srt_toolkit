@@ -41,12 +41,16 @@
                 <span class="me-pos" id="focusTitle">No subtitle selected</span>
                 <span class="me-time" id="focusTime"></span>
             </div>
+            <!-- Neighbours: click a word to pull it (and the run between it and
+                 this subtitle) into the current one. -->
+            <div class="me-neighbour me-nb-prev" id="prevSub"></div>
             <!-- Video-subtitle "screen": sized so the reference line fits exactly. -->
             <div class="me-screen" id="screen">
                 <div class="me-line" id="line1"></div>
                 <div class="me-break-gap" id="breakGap" title="Break point — ← / → or click a word to move"></div>
                 <div class="me-line" id="line2"></div>
             </div>
+            <div class="me-neighbour me-nb-next" id="nextSub"></div>
             <div class="me-wave hidden" id="waveWrap">
                 <div class="me-wave-h">
                     <span class="me-wave-target" id="waveTarget">Editing: start</span>

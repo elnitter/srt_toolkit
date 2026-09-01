@@ -13,14 +13,62 @@
     function makeWordChip(text, fullIdx) {
         const w = document.createElement('span');
         w.className = 'me-word';
-        w.textContent = (typeof text === 'string') ? text : String(text.t);
+        w.textContent = wordText(text);
         w.title = 'Set break point after this word';
         w.onclick = () => SrtEditor.setBreakAt(fullIdx);
         return w;
     }
 
+    const wordText = tok => (typeof tok === 'string') ? tok : String(tok.t);
+
+    // ── Neighbour previews (small + grey, above and below the screen) ───────
+    // Clicking word k of the PREVIOUS subtitle pulls k and everything after it
+    // into the current one; clicking word k of the NEXT subtitle pulls
+    // everything up to and including k. Hovering highlights the run that would
+    // move, so the direction is visible before committing to it.
+    function renderNeighbour(el, sub, which) {
+        el.innerHTML = '';
+        el.classList.toggle('me-nb-empty', !sub);
+        if (!sub) {
+            el.textContent = which === 'prev' ? 'no previous subtitle' : 'no next subtitle';
+            return;
+        }
+        const idx = document.createElement('span');
+        idx.className = 'me-nb-idx';
+        idx.textContent = `#${sub.id}`;
+        el.appendChild(idx);
+
+        const toks = [...sub.line1, ...sub.line2];
+        const chips = toks.map((tok, k) => {
+            const w = document.createElement('span');
+            w.className = 'me-nb-word';
+            w.textContent = wordText(tok);
+            w.title = which === 'prev'
+                ? 'Move this word and the rest of the subtitle into the current one'
+                : 'Move this word and everything before it into the current one';
+            w.onclick = () => (which === 'prev' ? SrtEditor.pullFromPrevious(k) : SrtEditor.pullFromNext(k));
+            el.appendChild(w);
+            return w;
+        });
+        // The run that would move: k..end for the previous, 0..k for the next.
+        chips.forEach((w, k) => {
+            const inRun = (j) => (which === 'prev' ? j >= k : j <= k);
+            w.addEventListener('mouseenter', () => chips.forEach((c, j) => c.classList.toggle('me-nb-hot', inRun(j))));
+            w.addEventListener('mouseleave', () => chips.forEach(c => c.classList.remove('me-nb-hot')));
+        });
+    }
+
+    function renderNeighbours() {
+        const i = SrtEditor.activeIndex();
+        const subs = SrtEditor.subs();
+        const has = i >= 0 && subs.length > 0;
+        renderNeighbour($('prevSub'), has && i > 0 ? subs[i - 1] : null, 'prev');
+        renderNeighbour($('nextSub'), has && i < subs.length - 1 ? subs[i + 1] : null, 'next');
+    }
+
     function renderSelect() {
         const s = SrtEditor.active();
+        renderNeighbours();
         if (!s) {
             $('focusTitle').textContent = 'No subtitle selected';
             $('focusTime').textContent = '';
@@ -294,6 +342,7 @@
         { title: 'Edit', keys: [
             ['E', 'edit text'], ['M / N', 'merge next / prev'],
             ['P / Å', 'move word to/from prev'], ['Ø / Æ', 'move word to/from next'],
+            ['click prev/next', 'pull that word + the run into this subtitle'],
         ]},
         { title: 'Timing', keys: [
             ['I / O', 'set start/end to video time'],
@@ -383,9 +432,10 @@
             fontPx = Math.max(9, fontPx * scale);
             editor.style.setProperty('--me-font-px', fontPx.toFixed(2) + 'px');
             // Re-measure at the chosen size so the frame hugs the reference line
-            // exactly — it stays the maximum width at every setting.
-            const screen = $('screen');
-            if (screen) screen.style.setProperty('--me-screen-w', Math.ceil(measureRefWidth(fontPx)) + 'px');
+            // exactly — it stays the maximum width at every setting. Set on the
+            // editor, not the screen, so the neighbour previews inherit it and
+            // line up with the frame.
+            editor.style.setProperty('--me-screen-w', Math.ceil(measureRefWidth(fontPx)) + 'px');
         }
         try { window.localStorage.setItem(FS_KEY, v); } catch (e) {}
     }

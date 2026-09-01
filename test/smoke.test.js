@@ -762,6 +762,121 @@ og det er noe vi alle sammen må ta på største alvor
     });
 }
 
+// Neighbour previews above/below the screen, and the bulk word pull they drive:
+// clicking word k of the PREVIOUS subtitle brings k and everything after it into
+// the current one; clicking word k of the NEXT brings everything up to k.
+async function testNeighbourPull() {
+    console.log('→ srt-manual-editor neighbour previews + word pull');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const doc = window.document;
+        const flat = i => Ed.subText(Ed.subs()[i]).replace(/\n/g, ' ');
+        const load = () => Ed.loadSRT(`1
+00:00:01,000 --> 00:00:04,000
+Alle barn i Norge
+
+2
+00:00:05,000 --> 00:00:08,000
+har rett på beskyttelse
+
+3
+00:00:09,000 --> 00:00:12,000
+mot vold og overgrep
+`, 'pull');
+
+        // Continuation dashes are real tokens and the previews show them, which
+        // would shift every index here. Turn them off for the mechanics and
+        // check the dash handling separately at the end.
+        Ed.setDashes(false);
+        load();
+        Ed.setActive(1);
+        const prev = doc.getElementById('prevSub');
+        const next = doc.getElementById('nextSub');
+        assert.ok(prev && next, 'neighbour preview elements present');
+        assert.strictEqual(prev.querySelectorAll('.me-nb-word').length, 4, 'previous subtitle rendered as words');
+        assert.strictEqual(next.querySelectorAll('.me-nb-word').length, 4, 'next subtitle rendered as words');
+
+        // Hovering a word marks the whole run that would move, not just the word.
+        const pw = prev.querySelectorAll('.me-nb-word');
+        pw[2].dispatchEvent(new window.Event('mouseenter', { bubbles: false }));
+        assert.deepStrictEqual([...pw].map(w => w.classList.contains('me-nb-hot')),
+            [false, false, true, true], 'hovering the previous marks that word and the rest');
+        pw[2].dispatchEvent(new window.Event('mouseleave', { bubbles: false }));
+        const nw = next.querySelectorAll('.me-nb-word');
+        nw[1].dispatchEvent(new window.Event('mouseenter', { bubbles: false }));
+        assert.deepStrictEqual([...nw].map(w => w.classList.contains('me-nb-hot')),
+            [true, true, false, false], 'hovering the next marks that word and everything before');
+        nw[1].dispatchEvent(new window.Event('mouseleave', { bubbles: false }));
+
+        // Click word 2 ("i") of the previous: "i Norge" moves into the current.
+        prev.querySelectorAll('.me-nb-word')[2].click();
+        assert.strictEqual(flat(0), 'Alle barn', 'previous keeps the words before the click');
+        assert.strictEqual(flat(1), 'i Norge har rett på beskyttelse', 'clicked word and the rest moved in');
+
+        // …and it is one undo step.
+        Ed.undo();
+        assert.strictEqual(flat(0), 'Alle barn i Norge', 'pull is undoable');
+        assert.strictEqual(flat(1), 'har rett på beskyttelse', 'both subtitles restored');
+
+        // Click word 1 ("vold") of the next: "mot vold" moves into the current.
+        Ed.setActive(1);
+        doc.getElementById('nextSub').querySelectorAll('.me-nb-word')[1].click();
+        assert.strictEqual(flat(1), 'har rett på beskyttelse mot vold', 'clicked word and everything before moved in');
+        assert.strictEqual(flat(2), 'og overgrep', 'next keeps the words after the click');
+
+        // Emptying a neighbour is refused — that is a merge.
+        load();
+        Ed.setActive(1);
+        const before = [flat(0), flat(1)];
+        Ed.pullFromPrevious(0);
+        assert.deepStrictEqual([flat(0), flat(1)], before, 'pulling every word from the previous is refused');
+        Ed.pullFromNext(3);
+        assert.strictEqual(flat(2), 'mot vold og overgrep', 'pulling every word from the next is refused');
+
+        // The first subtitle has no previous and the last has no next.
+        Ed.setActive(0);
+        assert.ok(doc.getElementById('prevSub').classList.contains('me-nb-empty'), 'first subtitle shows no previous');
+        Ed.setActive(Ed.count() - 1);
+        assert.ok(doc.getElementById('nextSub').classList.contains('me-nb-empty'), 'last subtitle shows no next');
+
+        // With dashes on, the previews show them (they are part of the text) and
+        // a pull re-derives the boundary rather than dragging a stray dash along.
+        Ed.setDashes(true);
+        load();
+        Ed.setActive(1);
+        assert.ok(/–/.test(doc.getElementById('prevSub').textContent), 'preview shows the continuation dash');
+        Ed.pullFromPrevious(2);   // "i Norge" plus the trailing dash
+        assert.ok(!/–\s*–/.test(Ed.srtText().replace(/\n/g, ' ')), 'no doubled dashes after a pull');
+        assert.ok(/i Norge har rett/.test(flat(1).replace(/–\s*/g, '')), 'the run still moved across');
+        assert.ok(!/^–/.test(flat(0).trim()), 'no orphaned dash left at the front of the previous');
+    });
+}
+
+// JSON mode: a pull must retime both subtitles from the moved words' timings,
+// exactly like the single-word moves do.
+async function testNeighbourPullJson() {
+    console.log('→ neighbour pull retimes from JSON word timing');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const mk = (text, start) => {
+            const words = [];
+            let t = start;
+            text.split(' ').forEach(w => { words.push({ text: w, start: +t.toFixed(3), duration: 0.4 }); t += 0.4; });
+            return { start, end: +t.toFixed(3), words };
+        };
+        Ed.loadJSON({ segments: [mk('Alle barn i Norge', 1.0), mk('har rett på beskyttelse', 5.0)] }, 'pull-json');
+        assert.strictEqual(Ed.count(), 2, 'two subtitles from two segments');
+
+        Ed.setActive(1);
+        Ed.pullFromPrevious(2);   // "i Norge" (starts at 1.8s) moves in
+        const a = Ed.subs()[0], b = Ed.subs()[1];
+        assert.strictEqual(b.startMs, 1800, 'current subtitle starts at the first moved word');
+        assert.ok(a.endMs < b.startMs, `previous ends before it (${a.endMs} < ${b.startMs})`);
+        assert.ok(a.startMs % Ed.frameMs() === 0 && b.startMs % Ed.frameMs() === 0,
+            'both stay on the frame grid');
+    });
+}
+
 async function testProcessor() {
     console.log('→ srt-processor/index.html');
     const sample = fs.readFileSync(path.join(ROOT, 'srt-processor/srt_with_issues.srt'), 'utf8');
@@ -790,6 +905,8 @@ async function testProcessor() {
         ['frame-grid alignment', testFrameGrid],
         ['JSON import density', testDensity],
         ['continuation-dash option', testDashOption],
+        ['neighbour previews + word pull', testNeighbourPull],
+        ['neighbour pull retimes from JSON', testNeighbourPullJson],
         // processor covered inside testManualEditor? no — separate:
     ];
     for (const [label, fn] of checks) {

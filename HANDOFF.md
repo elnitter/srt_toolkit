@@ -22,9 +22,12 @@ model is not what the user wants. Do not build on it until that is settled.
    `maxLinePx` parameter.
 2. **Continuation-dash checkbox** — turns the `– … –` pair off across the whole
    pipeline, and re-derives the dashes in the loaded list when toggled.
-3. **Subtitle display restyled** — the `.me-screen` frame is now white with a
+3. **Neighbour previews** — prev/next subtitle shown small + grey above/below
+   the screen; clicking a word pulls that word and the run between it and the
+   current subtitle across. See the feature note.
+4. **Subtitle display restyled** — the `.me-screen` frame is now white with a
    2px black border and black text (was a dark "video screen" look).
-4. **Line balance fixed.** `splitTextIntoTwoLines` ranked grammatical break
+5. **Line balance fixed.** `splitTextIntoTwoLines` ranked grammatical break
    points *above* balance, so any comma/conjunction won outright no matter how
    lopsided the result — JSON loads produced `"Det er sant,"` / `"og derfor må
    vi gjøre noe helt annet med dette her nå"` (257px vs 1129px), and nothing
@@ -34,9 +37,9 @@ model is not what the user wants. Do not build on it until that is settled.
    left a three-word subtitle before a full one. Measured end-to-end on a JSON
    build: average line imbalance 86px → 71px, worst 872px → 156px, over-budget
    lines 1 → 0.
-5. **Combined SRT/JSON picker** — one button and one file input for both.
-6. **Video-subtitle display frame** (`.me-screen`) sized from a reference line.
-7. **Frame-grid snapping on load** — off-grid timecodes like `00:01:09,032`
+6. **Combined SRT/JSON picker** — one button and one file input for both.
+7. **Video-subtitle display frame** (`.me-screen`) sized from a reference line.
+8. **Frame-grid snapping on load** — off-grid timecodes like `00:01:09,032`
    used to survive until a cue was hand-edited. See the frame-grid feature note.
 
 A behaviour change worth knowing: word moves and JSON-mode splits now enforce
@@ -95,6 +98,19 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   **end** by 1 frame (default 40ms @ 25fps). `F` opens a frame-rate picker
   (23.976/24/25/29.97/30 fps). `I`/`O` set the start/end to the video's current
   playhead time.
+- **Neighbour previews + word pull**: the previous subtitle is shown small and
+  grey **above** the screen frame, the next one **below** (`#prevSub`/`#nextSub`,
+  `renderNeighbours` in `app.js`), each prefixed with its `#id` and aligned to
+  the frame's content width. Clicking a word pulls a whole run into the current
+  subtitle: word *k* of the **previous** brings *k and everything after it*;
+  word *k* of the **next** brings *everything up to and including k*
+  (`pullFromPrevious`/`pullFromNext`). Hovering highlights the exact run that
+  would move, so the direction is visible before clicking. The previews render
+  continuation dashes too (they are real tokens), so indices include them; the
+  ops strip them off the moved run and re-derive the boundary dash, and the
+  run's timing drives `retimeSubtitle` + `separateAdjacent` in JSON mode exactly
+  as the single-word moves do. Pulling *every* word out of a neighbour is
+  refused with a toast pointing at `M`/`N` — that is a merge.
 - **Move words across subtitles** (both directions): `P` moves the first word
   of the current subtitle to the end of the previous; `Å` moves the last word
   of the previous into the current; `Ø` moves the first word of the next into
@@ -254,7 +270,8 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   audio buffer, history persistence, `videoName`/`setVideoName`/
   `persistedVideoName`, `srtText`, `source` (`'srt'`|`'json'`), `loadJSON`,
   `density`/`setDensity`/`densityLabel`/`densityLevels`, `canRebuildJSON`,
-  `rebuildFromJSON`, `dashes`/`setDashes`, `densityConfig`, `lineMaxPx`).
+  `rebuildFromJSON`, `dashes`/`setDashes`, `densityConfig`, `lineMaxPx`,
+  `pullFromPrevious`/`pullFromNext`).
   `DENSITY_LEVELS` + `levelAt` + `groupSegments` live here: the level's
   `budgetPx/2` is handed to the builder as `maxLinePx`, and `groupSegments`
   builds the synthetic SRT cues the builder matches against (one per transcript
@@ -282,7 +299,9 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `renderList` (incl. empty state), and the display sizing
   (`applyFontSize`/`measureRefWidth`, see `.me-screen` above).
 - `srt-manual-editor/editor.css` — styles incl. `.me-float-video`,
-  `.me-word`, `.me-edit-box`, `.me-editor`, `.me-screen`.
+  `.me-word`, `.me-edit-box`, `.me-editor`, `.me-screen`, `.me-neighbour`.
+  `--me-screen-w` is set on `.me-editor` (not `.me-screen`) so the neighbour
+  previews inherit it and line up with the frame.
   `.me-screen` is the subtitle frame around the two lines: **white background,
   2px black border, black text** (`.me-editor .me-line`). Its content
   width (`--me-screen-w`) and the display font (`--me-font-px`) are **measured at
@@ -348,7 +367,11 @@ confirm rebuilds and persists), while an SRT load leaves nothing to re-chunk so
 no warning appears. It also asserts the top stop is never narrower than the
 default and that it widens the line budget to half its subtitle budget, and the
 line-balance pass asserts a caller-supplied `maxLinePx` really replaces
-`MAX_LINE_PX` in both directions. A dash pass asserts the checkbox strips the dashes already
+`MAX_LINE_PX` in both directions. Two neighbour passes cover the previews and
+the word pull: the run each click moves, the hover highlight, undo, the refusal
+to empty a neighbour, the empty prev/next states, dash re-derivation, and (in
+JSON mode) that the pull retimes both cues from the moved words and keeps them
+on the frame grid. A dash pass asserts the checkbox strips the dashes already
 in the list (undoably), that nothing re-adds them while off — not a load, a
 split or a word move — and that turning it back on re-derives them without
 doubling. Uses `getTextWidth` stub (visual width) + media/localStorage

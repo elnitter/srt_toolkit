@@ -347,6 +347,31 @@
     border: 2px solid #000; border-radius: 12px;
     box-shadow: 0 8px 28px rgba(0,0,0,.12);
 }
+/* ── Neighbour previews (prev above / next below the screen) ─────────────── */
+/* Small and grey so the current subtitle stays the focus. Aligned to the same
+   content width as the screen frame (--me-screen-w is set on .me-editor). */
+.me-neighbour {
+    box-sizing: content-box;
+    width: var(--me-screen-w, 900px);
+    max-width: calc(100% - 60px);
+    margin: 0 auto; padding: 3px 32px;
+    font-family: 'Lato', sans-serif; font-size: 0.84rem; line-height: 1.4;
+    color: var(--text-muted); text-align: center;
+    min-height: 1.4em;
+}
+.me-nb-prev { margin-bottom: 3px; }
+.me-nb-next { margin-top: 3px; }
+.me-nb-empty { font-style: italic; opacity: .55; }
+.me-nb-idx {
+    font-size: 0.7rem; font-weight: 700; color: var(--text-dim, #98a1b3);
+    margin-right: 6px; vertical-align: 1px;
+}
+.me-nb-word {
+    display: inline-block; padding: 0 3px; border-radius: 4px;
+    cursor: pointer; transition: background .1s, color .1s;
+}
+/* Hovering highlights the whole run that would move, not just the word. */
+.me-nb-word.me-nb-hot { background: var(--primary-light); color: var(--primary); }
 .me-editor .me-line {
     display: block; font-family: 'Lato', sans-serif;
     font-size: var(--me-font-px, 34px); font-weight: 700;

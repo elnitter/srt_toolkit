@@ -842,6 +842,58 @@
         pushHistory();
     };
 
+    // ── Pull a run of words in from a neighbour ─────────────────────────────
+    // The bulk form of the single-word moves above, driven by clicking a word in
+    // the neighbour previews: clicking word k of the PREVIOUS subtitle brings k
+    // and everything after it into the current one; clicking word k of the NEXT
+    // subtitle brings everything up to and including k. Emptying the neighbour
+    // is refused — that is a merge, and there are keys for it.
+    const realWords = arr => arr.filter(w => !isDashToken(w));
+
+    editor.pullFromPrevious = function (idx) {
+        const i = state.active;
+        if (i <= 0) { toast('No previous subtitle'); return; }
+        const p = state.subs[i - 1], a = state.subs[i];
+        const pAll = [...p.line1, ...p.line2];
+        if (idx < 0 || idx >= pAll.length) return;
+        const moved = stripLeadingDashes(stripTrailingDashes(pAll.slice(idx)));
+        const kept = stripTrailingDashes(pAll.slice(0, idx));
+        if (!realWords(moved).length) { toast('Nothing to move'); return; }
+        if (!realWords(kept).length) { toast('That would empty the previous subtitle — press N to merge instead'); return; }
+        commit();
+        setLines(p, kept);
+        setLines(a, moved.concat(stripLeadingDashes([...a.line1, ...a.line2])));
+        ensureBoundaryDash(p, a);
+        retimeSubtitle(p); retimeSubtitle(a);
+        separateAdjacent(i - 1);
+        const n = realWords(moved).length;
+        toast(`Moved ${n} word${n === 1 ? '' : 's'} from the previous subtitle`);
+        refreshAll();
+        pushHistory();
+    };
+
+    editor.pullFromNext = function (idx) {
+        const i = state.active;
+        if (i < 0 || i >= state.subs.length - 1) { toast('No next subtitle'); return; }
+        const a = state.subs[i], b = state.subs[i + 1];
+        const bAll = [...b.line1, ...b.line2];
+        if (idx < 0 || idx >= bAll.length) return;
+        const moved = stripTrailingDashes(stripLeadingDashes(bAll.slice(0, idx + 1)));
+        const kept = stripLeadingDashes(bAll.slice(idx + 1));
+        if (!realWords(moved).length) { toast('Nothing to move'); return; }
+        if (!realWords(kept).length) { toast('That would empty the next subtitle — press M to merge instead'); return; }
+        commit();
+        setLines(b, kept);
+        setLines(a, stripTrailingDashes([...a.line1, ...a.line2]).concat(moved));
+        ensureBoundaryDash(a, b);
+        retimeSubtitle(a); retimeSubtitle(b);
+        separateAdjacent(i);
+        const n = realWords(moved).length;
+        toast(`Moved ${n} word${n === 1 ? '' : 's'} from the next subtitle`);
+        refreshAll();
+        pushHistory();
+    };
+
     // Move the FIRST word of the NEXT subtitle to the END of the current.
     editor.moveWordFromNext = function () {
         const i = state.active;
