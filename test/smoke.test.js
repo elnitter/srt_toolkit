@@ -559,6 +559,17 @@ async function testLineBalance() {
                 `lines are similar in length (got ${w1}/${w2}, diff ${Math.abs(w1 - w2)}): ${lines.join(' | ')}`);
         }
 
+        // A caller-supplied line budget replaces MAX_LINE_PX, so a subtitle
+        // wider than two standard lines is still split by the balance + grammar
+        // ranking instead of falling into the "nothing fits" branch.
+        const wide = 'Vold og seksuelle overgrep mot barn skjer oftere og nærmere enn vi tror ' +
+            'og det er noe vi alle sammen må ta på det aller største alvor her og nå';
+        assert.strictEqual(E.splitTextIntoTwoLines(wide, 20000), wide,
+            'a budget wider than the text leaves it on one line');
+        const wl = E.splitTextIntoTwoLines(wide, 800).split('\n');
+        assert.strictEqual(wl.length, 2, 'a narrower budget still splits into two lines');
+        assert.ok(Math.max(...wl.map(W)) <= 800, `both lines fit the supplied budget (${wl.map(W).join('/')})`);
+
         // Grammar still wins when it costs little balance: a comma near the
         // middle should be preferred over a marginally more even break.
         const g = E.splitTextIntoTwoLines(
@@ -625,6 +636,19 @@ async function testDensity() {
         assert.ok(counts[3] < counts[2], `stop 4 gives fewer subtitles than the default (${counts[3]} vs ${counts[2]})`);
         assert.ok(counts[4] < counts[3], `maximum gives fewer subtitles still (${counts[4]} vs ${counts[3]})`);
         assert.ok(longest[4] > longest[0], `maximum puts more text in a subtitle than the minimum (${longest[4]} vs ${longest[0]})`);
+
+        // The top stop is sized from a sample line rather than a fixed number,
+        // and never falls below the standard two-line budget. When that sample
+        // is wider than two standard lines, the stop widens the LINE budget too
+        // — otherwise the engine's two-line split would drop into its "nothing
+        // fits" fallback and stop ranking breaks by balance + grammar.
+        const top = Ed.densityConfig(5);
+        const def = Ed.densityConfig(3);
+        assert.ok(top.budgetPx >= def.budgetPx, `top stop is never narrower than the default (${top.budgetPx} vs ${def.budgetPx})`);
+        assert.strictEqual(top.lineMaxPx, Math.max(window.SrtEngine.MAX_LINE_PX, Math.ceil(top.budgetPx / 2)),
+            'top stop widens the line budget to half its subtitle budget');
+        assert.strictEqual(def.lineMaxPx, window.SrtEngine.MAX_LINE_PX, 'the default keeps the engine line budget');
+        assert.ok(top.mergeSpanPx > top.budgetPx, 'top stop may merge a run longer than one subtitle');
 
         // Stops 4 and 5 are the ones that pack across transcript segments.
         Ed.setDensity(3);

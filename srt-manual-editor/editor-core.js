@@ -27,6 +27,7 @@
         density: 3,             // JSON import density stop (1..5, see DENSITY_LEVELS)
         jsonData: null,         // last imported transcript JSON, kept for re-chunking
         dashes: true,           // add continuation dashes (–) at cue boundaries
+        lineMaxPx: 0,           // one line's width budget (0 = the engine default)
     };
 
     // ── JSON import density ──────────────────────────────────────────────────
@@ -45,19 +46,52 @@
     //   mergeGapS   — longest pause between two segments that may still be
     //                 packed together (0 = never merge). The guard is what stops
     //                 a merged cue from swallowing a long silence.
-    //   mergeSpanPx — how wide a merged cue may get. At level 4 it is one
-    //                 subtitle's worth, so merging only ever fuses short
-    //                 neighbours. Level 5 allows a long run, which lets the
-    //                 chunker repack the whole run and fill every subtitle to
-    //                 the budget — three 1000px segments become two full
-    //                 subtitles instead of three short ones.
+    //   mergeSpanPx — how wide a merged cue may get (`mergeSpanFactor` × the
+    //                 budget when given). At level 4 it is one subtitle's worth,
+    //                 so merging only ever fuses short neighbours. Level 5
+    //                 allows a long run, which lets the chunker repack the whole
+    //                 run and fill every subtitle to the budget — three 1000px
+    //                 segments become two full subtitles instead of three short
+    //                 ones.
+    //
+    // Level 5 is the only stop whose budget is not a fixed number: it is the
+    // measured width of LONGEST_SAMPLE, the longest subtitle the user wants. It
+    // is wider than two standard 900px lines, so that stop also raises the line
+    // budget (`lineMaxPx`) — see levelAt().
+    const LONGEST_SAMPLE =
+        'Vold og seksuelle overgrep mot barn skjer oftere og nærmere ' +
+        'enn vi tror. Lang lang lang tekst. Lang tekst. Siste siste. Enda mer.';
     const DENSITY_LEVELS = [
         { label: 'Shortest — most subtitles',   budgetPx: 700,  mergeGapS: 0,   mergeSpanPx: 0 },
         { label: 'Short',                       budgetPx: 1250, mergeGapS: 0,   mergeSpanPx: 0 },
         { label: 'Full lines (default)',        budgetPx: 1800, mergeGapS: 0,   mergeSpanPx: 0 },
         { label: 'Long — packs short segments', budgetPx: 1800, mergeGapS: 1.0, mergeSpanPx: 1800 },
-        { label: 'Longest — fewest subtitles',  budgetPx: 1800, mergeGapS: 2.0, mergeSpanPx: 10800 },
+        { label: 'Longest — fewest subtitles',  budgetPx: 0,    mergeGapS: 2.0, mergeSpanFactor: 6 },
     ];
+
+    // Resolve a stop into concrete numbers. The sample is measured at CALL time,
+    // not at load time: Lato arrives asynchronously and a width measured with the
+    // fallback font is wrong. The budget never drops below the standard two-line
+    // budget, so the top stop can't end up shorter than the default.
+    function levelAt(n) {
+        const lvl = DENSITY_LEVELS[n - 1] || DENSITY_LEVELS[DEFAULT_DENSITY - 1];
+        const budgetPx = lvl.budgetPx > 0
+            ? lvl.budgetPx
+            : Math.max(2 * SrtEngine.MAX_LINE_PX,
+                       Math.round(getTextWidth(LONGEST_SAMPLE, SrtEngine.SPLIT_FONT)));
+        return {
+            label: lvl.label,
+            budgetPx,
+            mergeGapS: lvl.mergeGapS,
+            mergeSpanPx: lvl.mergeSpanPx > 0 ? lvl.mergeSpanPx : (lvl.mergeSpanFactor || 0) * budgetPx,
+            // A subtitle is two lines. A budget wider than two standard lines has
+            // to widen the line budget too, or splitTextIntoTwoLines drops into
+            // its "nothing fits" fallback and stops ranking breaks by balance +
+            // grammar — exactly the srt-processor logic we want deciding where
+            // the line turns.
+            lineMaxPx: Math.max(SrtEngine.MAX_LINE_PX, Math.ceil(budgetPx / 2)),
+        };
+    }
     const DEFAULT_DENSITY = 3;
     const DENSITY_KEY = 'srt-manual-editor-density';
     const DASH_KEY = 'srt-manual-editor-dashes';
@@ -117,7 +151,7 @@
     function splitTokensLines(tokens) {
         if (tokens.length <= 1) return [tokens.slice(), []];
         const texts = tokens.map(tokText);
-        const two = SrtEngine.splitTextIntoTwoLines(texts.join(' '));
+        const two = SrtEngine.splitTextIntoTwoLines(texts.join(' '), state.lineMaxPx);
         const lines = two.split('\n');
         if (lines.length < 2) return [tokens.slice(), []];
         // The engine works on words; map the word count of line 1 back onto the
@@ -134,7 +168,7 @@
 
     // Split a flat string into two visual-width lines.
     function defaultBreak(text) {
-        const two = SrtEngine.splitTextIntoTwoLines(text.replace(/\s+/g, ' ').trim());
+        const two = SrtEngine.splitTextIntoTwoLines(text.replace(/\s+/g, ' ').trim(), state.lineMaxPx);
         const lines = two.split('\n');
         if (lines.length === 2) return [wordsOf(lines[0]), wordsOf(lines[1])];
         return [wordsOf(lines[0]), []];
@@ -186,6 +220,7 @@
             target: state.timingTarget,
             vn: state.videoName,
             src: state.source,
+            lmx: state.lineMaxPx,
         });
     }
     function deserializeState(str) {
@@ -202,6 +237,9 @@
             if (d.target === 'start' || d.target === 'end') state.timingTarget = d.target;
             if (typeof d.vn === 'string') state.videoName = d.vn;
             if (d.src === 'srt' || d.src === 'json') state.source = d.src;
+            // A session imported at the longest stop re-wraps at its own line
+            // budget, not the engine default.
+            state.lineMaxPx = (typeof d.lmx === 'number' && d.lmx > 0) ? d.lmx : 0;
             // A session saved before frame-grid snapping (or under another fps)
             // can hold off-grid boundaries — put them back on the grid.
             snapAllToFrameGrid();
@@ -281,6 +319,9 @@
 
     // ── Loading ──────────────────────────────────────────────────────────────
     editor.loadSRT = function (raw, baseName) {
+        // An SRT is taken at the engine's own line budget — the density stop is
+        // a JSON-import setting and must not re-wrap a hand-made SRT.
+        state.lineMaxPx = SrtEngine.MAX_LINE_PX;
         const { entries, report } = SrtEngine.processSRTText(raw, { splitLines: true, dashes: state.dashes });
         undoStack.length = 0;
         redoStack.length = 0;
@@ -375,6 +416,9 @@
     editor.densityLevels = () => DENSITY_LEVELS.map((d, i) => ({ level: i + 1, label: d.label }));
     editor.density = () => state.density;
     editor.densityLabel = (n) => (DENSITY_LEVELS[(n || state.density) - 1] || {}).label || '';
+    // Resolved numbers for a stop (budget / merge rules / line budget).
+    editor.densityConfig = (n) => levelAt(n || state.density);
+    editor.lineMaxPx = () => state.lineMaxPx || SrtEngine.MAX_LINE_PX;
     editor.setDensity = function (n) {
         const lvl = Math.min(DENSITY_LEVELS.length, Math.max(1, Math.round(Number(n) || DEFAULT_DENSITY)));
         state.density = lvl;
@@ -441,7 +485,10 @@
         const segs = (jsonData && jsonData.segments) || [];
         if (!segs.length) { toast('No segments found in JSON'); return 0; }
 
-        const level = DENSITY_LEVELS[state.density - 1] || DENSITY_LEVELS[DEFAULT_DENSITY - 1];
+        const level = levelAt(state.density);
+        // Every later line split (merge, word move, edit) must re-wrap at the
+        // same budget the import used, so it is part of the editor state.
+        state.lineMaxPx = level.lineMaxPx;
         const synthetic = groupSegments(segs, level).map((g, i) => {
             const text = g.map(segText).filter(Boolean).join(' ');
             const from = SrtEngine.msToTime(Math.round(segStart(g[0]) * 1000));

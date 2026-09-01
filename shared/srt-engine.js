@@ -280,12 +280,18 @@ function lineBreakScore(words, i) {
     return score;
 }
 
-function splitTextIntoTwoLines(text) {
+// `maxLinePx` overrides the one-line budget (defaults to MAX_LINE_PX). The
+// editor's longest density stop allows a subtitle wider than two standard
+// lines, and without the override every such subtitle would land in the
+// "nothing fits" fallback below — losing the balance + grammar ranking that is
+// the whole point of this function.
+function splitTextIntoTwoLines(text, maxLinePx) {
+    const budget = maxLinePx > 0 ? maxLinePx : MAX_LINE_PX;
     const words = text.split(' ').filter(w => w.length > 0);
     if (words.length <= 1) return text;
 
     const totalWidth = getTextWidth(words.join(' '), SPLIT_FONT);
-    if (totalWidth <= MAX_LINE_PX) return text;
+    if (totalWidth <= budget) return text;
 
     // Two tiers:
     //   1. Breaks where BOTH lines fit the line budget. Among those the cost is
@@ -307,7 +313,7 @@ function splitTextIntoTwoLines(text) {
         const cost = imbalance - lineBreakScore(words, i) * LINE_GRAMMAR_PX_PER_POINT;
         const widest = Math.max(w1, w2);
 
-        if (widest <= MAX_LINE_PX && cost < bestCost) {
+        if (widest <= budget && cost < bestCost) {
             bestCost = cost;
             bestI = i;
         }
@@ -323,10 +329,12 @@ function splitTextIntoTwoLines(text) {
 }
 
 // ── Full pipeline ────────────────────────────────────────────────────────────
-// options: { splitLines, ignoreLineBreaks, dashes, revert: Set<string> }
-//   dashes — add the `– … –` continuation pair across a mid-sentence cue
-//            boundary. Defaults to true; false still REPORTS the continuations,
-//            it just doesn't write the dashes into the text.
+// options: { splitLines, ignoreLineBreaks, dashes, maxLinePx, revert: Set<string> }
+//   dashes    — add the `– … –` continuation pair across a mid-sentence cue
+//               boundary. Defaults to true; false still REPORTS the
+//               continuations, it just doesn't write the dashes into the text.
+//   maxLinePx — one line's width budget for the two-line split. Defaults to
+//               MAX_LINE_PX.
 // Returns { entries, report } where report mirrors the srt-processor report data.
 
 function processSRTText(input, options) {
@@ -334,6 +342,7 @@ function processSRTText(input, options) {
     const splitLines = opts.splitLines !== false;
     const ignoreLineBreaks = !!opts.ignoreLineBreaks;
     const addDashes = opts.dashes !== false;
+    const maxLinePx = opts.maxLinePx > 0 ? opts.maxLinePx : MAX_LINE_PX;
     const revert = opts.revert || new Set();
 
     const report = {
@@ -397,7 +406,7 @@ function processSRTText(input, options) {
     // Two-line split
     for (const entry of processedEntries) {
         if (splitLines && (ignoreLineBreaks || !entry.text.includes('\n'))) {
-            entry.text = splitTextIntoTwoLines(entry.text.replace(/\n/g, ' ').trim());
+            entry.text = splitTextIntoTwoLines(entry.text.replace(/\n/g, ' ').trim(), maxLinePx);
         }
     }
 

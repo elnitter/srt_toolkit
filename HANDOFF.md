@@ -16,7 +16,10 @@ model is not what the user wants. Do not build on it until that is settled.
    transcript JSON is chunked. See the feature note below. Changing it while a
    JSON is loaded re-chunks from scratch and therefore **warns first** — a
    confirm dialog spelling out that every manual edit and the undo history go
-   away.
+   away. The top stop is sized from a user-supplied sample line (~2940px, about
+   1.6× `MAX_LINE_PX` per line) and is the one case where a subtitle is wider
+   than two standard lines — which is why `splitTextIntoTwoLines` grew a
+   `maxLinePx` parameter.
 2. **Continuation-dash checkbox** — turns the `– … –` pair off across the whole
    pipeline, and re-derives the dashes in the loaded list when toggled.
 3. **Subtitle display restyled** — the `.me-screen` frame is now white with a
@@ -139,26 +142,50 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 - **Subtitle length (JSON import only)**: a 5-stop slider in the quicksheet's
   Options section. Left = more, shorter subtitles; right = fewer, longer ones.
   Each stop is a *total visual width budget* for one subtitle
-  (`DENSITY_LEVELS` in `editor-core.js`): 700 / 1250 / 1800 / 1800 / 1800 px.
-  **1800px is the hard ceiling** — it is two lines of the engine's 900px
-  `MAX_LINE_PX`, so no stop can produce an illegally wide line.
+  (`DENSITY_LEVELS` in `editor-core.js`, resolved by `levelAt`):
+  700 / 1250 / 1800 / 1800 / ~2940 px.
   **Stop 3 is the default and reproduces exactly what the importer did before
-  the option existed.** Because the width ceiling is fixed, the two stops above
-  the default get their extra length by packing whole transcript segments into
-  one cue *before* it is chunked — the builder never chunks across a segment
-  boundary, so on a JSON whose own segments are shorter than the budget the
-  width alone can't fill a subtitle up. Two knobs control the packing:
-  - `mergeGapS` — longest pause between two segments that may still be packed
-    together (stop 4: 1.0 s, stop 5: 2.0 s; 0 = never, stops 1–3).
-  - `mergeSpanPx` — how wide a merged cue may get. Stop 4 allows one subtitle's
-    worth (1800px), so it only ever fuses short neighbours. Stop 5 allows a long
-    run (10800px), which lets the chunker repack the whole run: three 1000px
-    segments become two full subtitles instead of three short ones. This is what
-    makes stop 5 land below stop 4 even though both share the 1800px ceiling.
+  the option existed.** 1800px is two lines of the engine's 900px `MAX_LINE_PX`
+  — the standard two-line subtitle.
+
+  Stops 4 and 5 go past it in two different ways:
+  - **Packing across transcript segments.** The builder never chunks across a
+    segment boundary, so on a JSON whose own segments are shorter than the
+    budget the width alone can't fill a subtitle up. `mergeGapS` is the longest
+    pause between two segments that may still be packed together (stop 4: 1.0 s,
+    stop 5: 2.0 s; 0 = never, stops 1–3), and `mergeSpanPx` is how wide a merged
+    cue may get. Stop 4 allows one subtitle's worth (1800px), so it only fuses
+    short neighbours. Stop 5 allows a long run (`mergeSpanFactor` 6 × budget),
+    which lets the chunker repack the whole run: three 1000px segments become
+    two full subtitles instead of three short ones.
+  - **A wider subtitle (stop 5 only).** Its budget is not a fixed number — it is
+    the measured width of `LONGEST_SAMPLE`, the longest subtitle the user asked
+    for ("Vold og seksuelle overgrep mot barn skjer oftere og nærmere / enn vi
+    tror. …"). At 48px Lato that is ~2940px, i.e. **~1470px per line — about
+    1.6× `MAX_LINE_PX`, and almost exactly the width of the on-screen display
+    frame**, so a full stop-5 subtitle fills the frame edge to edge. The sample
+    is measured at *call* time, not load time (Lato arrives asynchronously and a
+    width measured with the fallback font is wrong), and is clamped up to 1800px
+    so the top stop can never come out narrower than the default. In a jsdom test
+    with the 10px/char stub the sample measures 1280px, so the clamp is what
+    applies there.
+
+  Because stop 5's subtitle is wider than two standard lines, it also raises the
+  **line** budget (`lineMaxPx` = `max(MAX_LINE_PX, budget/2)`) and threads it
+  through every later line split. Without that, `splitTextIntoTwoLines` would
+  find no break where both lines fit and fall into its "nothing fits" fallback,
+  which ranks only by narrowest-wide-line and drops the balance + grammar
+  ranking — the srt-processor logic that should be deciding where the line
+  turns. `state.lineMaxPx` is set on load (`loadJSON` → the stop's budget,
+  `loadSRT` → always `MAX_LINE_PX`, so the stop never re-wraps a hand-made SRT)
+  and is serialised (`lmx`) so a restored session re-wraps the same way.
+  Note stop 5 deliberately emits lines wider than the 900px broadcast budget;
+  `report.longLines` (>60 chars) will flag them.
 
   A consequence worth knowing: which stops actually differ depends on the JSON's
   segment structure, since that — not the budget — is often the binding
-  constraint. On the test fixture the five stops give 12 → 7 → 7 → 6 → 5.
+  constraint. On the test fixture the five stops give 12 → 7 → 7 → 6 → 5 (with
+  the stub font, so stop 5 there is only the packing difference).
   The stop is applied at import and persists (`srt-manual-editor-density`).
   Changing it **while a JSON is loaded** re-chunks the transcript from scratch,
   so a confirm dialog warns that every manual change (splits, merges, moved
@@ -194,6 +221,12 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `processSRTText` takes a `dashes` option (default true) that suppresses
   writing the `– … –` continuation pair while still reporting it; the editor
   passes the checkbox through, srt-processor doesn't pass it at all.
+  `splitTextIntoTwoLines(text, maxLinePx)` and `processSRTText`'s `maxLinePx`
+  option override the one-line budget (default `MAX_LINE_PX`). This exists for
+  the editor's longest density stop — a subtitle wider than two standard lines
+  must still be split by the balance + grammar ranking rather than the
+  "nothing fits" fallback. `MAX_LINE_PX` itself is unchanged, so every caller
+  that doesn't pass the option behaves exactly as before.
 - `whisper-srt-builder/builder-core.js` — `buildSubtitleSRT` (grammatical
   word-timed chunking). Now derives a word's `end = start + duration` when the
   JSON omits `end`, and returns `chunks` (word-timed, pre-wrap units) alongside
@@ -201,7 +234,12 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `splitIntoChunks` picks the fewest chunks, then aims each chunk at an *equal
   share* of the text still to place (so an early comma can't leave a three-word
   subtitle), with grammar weighted heavily (`CHUNK_GRAMMAR_PX_PER_POINT`) since
-  a chunk boundary is a subtitle boundary.
+  a chunk boundary is a subtitle boundary. That bonus is measured in **pixels**,
+  so it is scaled by `budget / CHUNK_GRAMMAR_REF_BUDGET_PX` — at the editor's
+  widest density stop a fixed pixel bonus would carry proportionally less weight
+  and the boundaries would drift off the sentence ends. The constant is tuned at
+  the standard 1800px budget, which is the default stop, so that stop is
+  unchanged.
   **Note:** this file and `shared/srt-engine.js` are both plain `<script>`s in
   the browser and share one global scope — top-level names must stay distinct
   between them, or the page dies with a redeclaration error and JSON loading
@@ -216,8 +254,8 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   audio buffer, history persistence, `videoName`/`setVideoName`/
   `persistedVideoName`, `srtText`, `source` (`'srt'`|`'json'`), `loadJSON`,
   `density`/`setDensity`/`densityLabel`/`densityLevels`, `canRebuildJSON`,
-  `rebuildFromJSON`, `dashes`/`setDashes`). `DENSITY_LEVELS` + `groupSegments`
-  live here: the level's
+  `rebuildFromJSON`, `dashes`/`setDashes`, `densityConfig`, `lineMaxPx`).
+  `DENSITY_LEVELS` + `levelAt` + `groupSegments` live here: the level's
   `budgetPx/2` is handed to the builder as `maxLinePx`, and `groupSegments`
   builds the synthetic SRT cues the builder matches against (one per transcript
   segment, or several packed together at the top stop). `state.jsonData` holds
@@ -307,7 +345,10 @@ length slider moves right, that the two ends differ in both count and longest
 subtitle, that only stop 5 merges two short adjacent segments, and that the UI
 warns before re-chunking (cancel restores the slider and touches nothing;
 confirm rebuilds and persists), while an SRT load leaves nothing to re-chunk so
-no warning appears. A dash pass asserts the checkbox strips the dashes already
+no warning appears. It also asserts the top stop is never narrower than the
+default and that it widens the line budget to half its subtitle budget, and the
+line-balance pass asserts a caller-supplied `maxLinePx` really replaces
+`MAX_LINE_PX` in both directions. A dash pass asserts the checkbox strips the dashes already
 in the list (undoably), that nothing re-adds them while off — not a load, a
 split or a word move — and that turning it back on re-derives them without
 doubling. Uses `getTextWidth` stub (visual width) + media/localStorage

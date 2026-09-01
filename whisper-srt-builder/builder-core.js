@@ -92,10 +92,16 @@ function rangeWidth(words, a, b) {
 // line split) because a chunk boundary is a *subtitle* boundary — breaking a
 // phrase across two on-screen cues costs the viewer more than an uneven line.
 
+// The bonus is measured in PIXELS of allowed deviation from the target chunk
+// width, so it has to scale with the width budget — at a budget twice as wide, a
+// fixed pixel bonus would carry half the influence and the boundaries would drift
+// off the sentence ends. The constant is tuned at the standard two-line budget.
 const CHUNK_GRAMMAR_PX_PER_POINT = 6.0;
+const CHUNK_GRAMMAR_REF_BUDGET_PX = 1800;
 
 function splitIntoChunks(words, maxLinePx) {
     const budget = 2 * maxLinePx;
+    const grammarPx = CHUNK_GRAMMAR_PX_PER_POINT * (budget / CHUNK_GRAMMAR_REF_BUDGET_PX);
     const end = words.length;
     if (end === 0) return [];
     if (rangeWidth(words, 0, end) <= budget) return [words.slice()];
@@ -120,7 +126,7 @@ function splitIntoChunks(words, maxLinePx) {
             const cand = {
                 cuts: [i].concat(sub.cuts),
                 ncuts,
-                cost: Math.abs(chunkW - target) - grammarScore(i, words) * CHUNK_GRAMMAR_PX_PER_POINT,
+                cost: Math.abs(chunkW - target) - grammarScore(i, words) * grammarPx,
             };
             if (!best
                 || cand.ncuts < best.ncuts
@@ -324,7 +330,12 @@ function buildSubtitleSRT(jsonData, srtText, opts) {
         .map((o, i) => `${i + 1}\n${SrtEngine.msToTime(o.startMs)} --> ${SrtEngine.msToTime(o.endMs)}\n${o.text}`)
         .join('\n\n') + '\n';
 
-    const processed = SrtEngine.processSRTText(rawSrt, { splitLines: true, ignoreLineBreaks: true });
+    // The line budget follows the chunk budget: a wider chunk needs a wider line
+    // or the two-line split can't place it.
+    const processed = SrtEngine.processSRTText(rawSrt, {
+        splitLines: true, ignoreLineBreaks: true,
+        maxLinePx: Math.max(SrtEngine.MAX_LINE_PX, cfg.maxLinePx),
+    });
     const finalSrt = processed.entries
         .map(e => `${e.id}\n${SrtEngine.msToTime(e.startMs)} --> ${SrtEngine.msToTime(e.endMs)}\n${e.text}`)
         .join('\n\n') + '\n';
