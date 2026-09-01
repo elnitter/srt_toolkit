@@ -315,6 +315,9 @@
     // with the font — width is linear in font size but has a constant offset, so
     // two probes are enough to solve for the size that fits exactly.
     const SCREEN_REF_LINE = 'Alle barn i Norge har gjennom Barnekonvensjonen rett på beskytte1';
+    // The reference line is fitted to 95% of the available column width — at the
+    // full width the frame read slightly too wide.
+    const REF_WIDTH_FACTOR = 0.95;
     const FS_KEY = 'srt-manual-editor-font-size';
     const fontSel = $('meFontSize');
 
@@ -367,10 +370,14 @@
             const w2 = measureRefWidth(80);
             const a = (w2 - w1) / 40;
             const b = w1 - a * 40;
-            let fontPx = a > 0 ? (avail - b) / a : 34;
+            let fontPx = a > 0 ? (avail * REF_WIDTH_FACTOR - b) / a : 34;
             // Clamp so a very wide monitor doesn't give a giant display and a
             // narrow one doesn't shrink to nothing. The frame is re-measured at
             // whatever size wins, so the reference line still fills it exactly.
+            // NEEDS REVIEW: the resulting font size is tied to the column width,
+            // so "Default" is not a fixed point size and shifts with the window.
+            // Flagged by the user as not making sense — left as-is for now, see
+            // the backlog item in HANDOFF.md before changing it.
             fontPx = Math.min(46, Math.max(15, fontPx));
             const scale = parseFloat(getComputedStyle(editor).getPropertyValue('--me-fs-scale')) || 1;
             fontPx = Math.max(9, fontPx * scale);

@@ -3,7 +3,32 @@
 **Status:** The manual editor (`srt-manual-editor/index.html`) is the single,
 keyboard-driven tool for fixing/merging/splitting SRT subtitles after the shared
 `SrtEngine` auto-processing pipeline. It is the sole editor (the v1–v5 prototype
-folders were removed). Committed as `6e7de95`.
+folders were removed).
+
+**⚠ Open item before anything else:** the subtitle display's font size is
+flagged **needs review** — see the first backlog item. It works, but the sizing
+model is not what the user wants. Do not build on it until that is settled.
+
+## Recent changes (this round)
+
+1. **Line balance fixed.** `splitTextIntoTwoLines` ranked grammatical break
+   points *above* balance, so any comma/conjunction won outright no matter how
+   lopsided the result — JSON loads produced `"Det er sant,"` / `"og derfor må
+   vi gjøre noe helt annet med dette her nå"` (257px vs 1129px), and nothing
+   checked that a line fit the budget at all (some came out at 1330px, well over
+   the 900px `MAX_LINE_PX`). Balance now leads and grammar is a bounded bonus.
+   The same bug existed one level up in `splitIntoChunks`, where an early comma
+   left a three-word subtitle before a full one. Measured end-to-end on a JSON
+   build: average line imbalance 86px → 71px, worst 872px → 156px, over-budget
+   lines 1 → 0.
+2. **Combined SRT/JSON picker** — one button and one file input for both.
+3. **Video-subtitle display frame** (`.me-screen`) sized from a reference line.
+4. **Frame-grid snapping on load** — off-grid timecodes like `00:01:09,032`
+   used to survive until a cue was hand-edited. See the frame-grid feature note.
+
+A behaviour change worth knowing: word moves and JSON-mode splits now enforce
+the minimum gap, so cues no longer come out exactly touching. Two test
+expectations moved with it (3400 → 3320, 2000 → 1920).
 
 ## Features (current)
 
@@ -82,7 +107,8 @@ folders were removed). Committed as `6e7de95`.
   top edge is kept level with the main subtitle display top. An **Options** section
   at the top holds a font-size `<select>` that scales only the main two-line subtitle
   display (`.me-editor .me-line` + the in-place edit box). Choice persists.
-- **Load SRT/JSON** (one combined picker) + **Load video** + drag-and-drop. The
+  (The sizes it scales are the flagged ones — see backlog.)
+- **Load SRT/JSON** (one combined picker — one button, one input) + **Load video** + drag-and-drop. The
   single subtitle picker takes `.srt` and `.json`, routed by extension (a `.txt`
   holding JSON is detected by its first character). A WhisperX /
   Premiere transcript `{ segments[].words[] }` builds the subtitles in JS from
@@ -139,23 +165,29 @@ folders were removed). Committed as `6e7de95`.
 - `srt-manual-editor/editor-shared.js` — file/video/drop/download/toast/keymap
   wiring (plain-key handler skips ⌘/Ctrl/Alt combos), `renderLegend` (grouped
   quicksheet), `bindLegendToggle` (collapsible sidebar, persisted),
-  `makeFloating` (drag/move/resize, persisted rect). Loads `.json` (→
-  `SrtEditor.loadJSON`) and `.srt` by button or drag-and-drop.
+  `makeFloating` (drag/move/resize, persisted rect). `readSubtitleFile` is the
+  single entry point for both formats — `.json` goes to `SrtEditor.loadJSON`,
+  anything else is read as SRT text, and a `.txt` that actually holds JSON is
+  caught by its first non-space character. Button and drag-and-drop share it.
 - `srt-manual-editor/app.js` — UI (list + word editor + palette), toolbar
-  labels (`updateToolbarLabels`: Load/Replace + video name), `alignLegend`
-  (quicksheet aligned to the editor top), `renderList` (incl. empty state).
+  labels (`updateToolbarLabels`: one Load/Replace button naming the loaded
+  format, + video name), `alignLegend` (quicksheet aligned to the editor top),
+  `renderList` (incl. empty state), and the display sizing
+  (`applyFontSize`/`measureRefWidth`, see `.me-screen` above).
 - `srt-manual-editor/editor.css` — styles incl. `.me-float-video`,
   `.me-word`, `.me-edit-box`, `.me-editor`, `.me-screen`.
   `.me-screen` is the video-subtitle frame around the two lines. Its content
   width (`--me-screen-w`) and the display font (`--me-font-px`) are **measured at
   runtime** by `app.js`, not hard-coded: the reference line
   `Alle barn i Norge har gjennom Barnekonvensjonen rett på beskytte1` is rendered
-  as real word chips and the font is fitted so it exactly fills the frame. Word
+  as real word chips and the font is fitted so it fills the frame. Word
   chips carry fixed padding that does not scale with the font, so width is
   `a·fontSize + b` — two probes solve it. Re-fitted on resize and after
   `document.fonts.ready` (a size measured with the fallback font is wrong).
-  The font-size `<select>` scales that fitted size via `--me-fs-scale`;
-  "Default" is the exact fit.
+  The fit targets `REF_WIDTH_FACTOR` (0.95) of the available column width — at
+  the full width the frame read slightly too wide. The font-size `<select>`
+  scales the fitted size via `--me-fs-scale`; "Default" is the plain fit.
+  **The font size this produces is flagged needs review — see backlog.**
 - `test/smoke.test.js` — jsdom smoke tests. Run with `npm test`.
 
 ## Current keyboard map
@@ -207,6 +239,23 @@ intermittently fail).
 
 ## Next steps (open questions / backlog)
 
+- [ ] **⚠ NEEDS REVIEW — display font size doesn't make sense.** Flagged by the
+      user; left as-is deliberately, do not "fix" it blind. The problem: the
+      font size is *derived* from the column width by fitting the reference
+      line, so "Default" is not a fixed point size — it changes with the window
+      and is only pinned by the `[15, 46]px` clamp. The reference **width** is
+      good (confirmed by the user, then trimmed 5% via `REF_WIDTH_FACTOR`);
+      it is the font size falling out of that fit that is wrong.
+      Worth settling first: should "Default" be a fixed point size (e.g. 32px)
+      with the frame width measured from it — the inverse of today's
+      computation — or should the display mirror the real broadcast size?
+      Note also that the reference line is **1482px at 48px Lato, 1.65× the
+      engine's 900px `MAX_LINE_PX`**, so the engine never emits a line that
+      long and real lines sit well inside the frame. If the reference is meant
+      to be the true maximum legal line, `MAX_LINE_PX` should move to ~1480 —
+      a one-line change, but it re-wraps every subtitle the tools produce.
+      Code: `applyFontSize` / `measureRefWidth` in `srt-manual-editor/app.js`
+      (search `NEEDS REVIEW`).
 - [ ] **Confirm layout & interaction feel** in a real browser (list + big
       editor; floating video top-left may overlap on small screens — consider a
       dock/close toggle). Browser-test the quicksheet float/collapse, the
