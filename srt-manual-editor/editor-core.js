@@ -644,6 +644,26 @@
         refreshAll();
         pushHistory();
     };
+    // Re-apply the engine's two-line split to the current subtitle, throwing
+    // away wherever the break happens to sit. Word moves, pushes and pulls all
+    // leave the break where the previous wrap put it, so this is the way back to
+    // the balanced + grammatical break for the text as it now stands.
+    editor.rebalanceLines = function () {
+        const s = editor.active();
+        if (!s) return;
+        const toks = [...s.line1, ...s.line2];
+        if (toks.length < 2) { toast('Nothing to re-wrap'); return; }
+        const [l1] = splitTokensLines(toks);
+        // Same break as now — skip the commit so a no-op doesn't land in the
+        // undo stack and the browser history.
+        if (l1.length === s.line1.length) { toast('Line break is already where the split wants it'); return; }
+        commit();
+        setLines(s, toks);
+        toast('Line break re-applied');
+        refreshAll();
+        pushHistory();
+    };
+
     editor.moveBreak = function (dir) {
         const s = editor.active();
         if (!s) return;

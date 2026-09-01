@@ -876,6 +876,47 @@ har rett på beskyttelse mot vold og overgrep i hele Norge og det er noe vi alle
     });
 }
 
+// `R` re-applies the engine's two-line split to the current subtitle, undoing
+// whatever the break point has drifted to.
+async function testRebalance() {
+    console.log('→ srt-manual-editor R re-applies the line break');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const doc = window.document;
+        const E = window.SrtEngine;
+        Ed.setDashes(false);
+        Ed.loadSRT(`1
+00:00:01,000 --> 00:00:06,000
+har rett på beskyttelse mot vold og overgrep i hele Norge og det er noe vi alle må ta på alvor
+`, 'rebalance');
+        Ed.setActive(0);
+        const s = () => Ed.subs()[0];
+        const balanced = Ed.subText(s());
+        assert.strictEqual(balanced.split('\n').length, 2, 'loads as a two-line subtitle');
+
+        // Drag the break far off, then put it back with the key.
+        Ed.setBreakAt(1);
+        assert.notStrictEqual(Ed.subText(s()), balanced, 'break point moved off the balanced split');
+        doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+        assert.strictEqual(Ed.subText(s()), balanced, 'R restores the engine two-line split');
+
+        // Both lines are inside the budget and roughly even, i.e. it really ran
+        // the shared split rather than just resetting to some remembered value.
+        const [w1, w2] = Ed.subText(s()).split('\n').map(l => window.getTextWidth(l, E.SPLIT_FONT));
+        assert.ok(Math.max(w1, w2) <= E.MAX_LINE_PX, `both lines fit the budget (${w1}/${w2})`);
+
+        // Undoable, and a no-op when the break is already where the split wants it.
+        Ed.undo();
+        assert.notStrictEqual(Ed.subText(s()), balanced, 'R is undoable');
+        Ed.redo();
+        const before = window.localStorage.getItem('srt-manual-editor-state');
+        Ed.rebalanceLines();
+        assert.strictEqual(Ed.subText(s()), balanced, 'a second R changes nothing');
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-state'), before,
+            'the no-op is not pushed onto the history');
+    });
+}
+
 // Clicking a word in the MAIN display pushes a run out of the current subtitle,
 // in the direction of the line it sits on: line 1 takes the word and everything
 // before it back to the previous subtitle, line 2 takes the word and everything
@@ -1014,6 +1055,7 @@ async function testProcessor() {
         ['continuation-dash option', testDashOption],
         ['neighbour previews + word pull', testNeighbourPull],
         ['click-a-word pushes the run out', testWordPush],
+        ['R re-applies the line break', testRebalance],
         ['neighbour pull retimes from JSON', testNeighbourPullJson],
         // processor covered inside testManualEditor? no — separate:
     ];

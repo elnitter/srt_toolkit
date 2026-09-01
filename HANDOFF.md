@@ -59,6 +59,13 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   everything *after* it on to the next (`pushToNext`). Clicking no longer sets
   the line break; `← / →` still moves it word-by-word (`moveBreak`), and
   `setBreakAt` is still the API behind it.
+- **Re-apply the line break** (`R`, `rebalanceLines`): runs the engine's
+  `splitTextIntoTwoLines` over the subtitle as it now stands and puts the break
+  where the balance + grammar ranking wants it. Word moves, pushes, pulls and
+  `← / →` all leave the break wherever the last wrap put it, so this is the way
+  back to the automatic split without retyping the cue. It is a no-op when the
+  break is already there — deliberately skipping `commit`/`pushHistory` so an
+  idle press doesn't fill the undo stack and browser history.
 - **Split** (`Enter`/`S`): splits into two subtitles. SRT mode uses proportional
   timing; JSON mode retimes both halves from the JSON word timing of the words
   around the break. Adds continuation dashes `– … –` across the break when it's
@@ -290,7 +297,8 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `persistedVideoName`, `srtText`, `source` (`'srt'`|`'json'`), `loadJSON`,
   `density`/`setDensity`/`densityLabel`/`densityLevels`, `canRebuildJSON`,
   `rebuildFromJSON`, `dashes`/`setDashes`, `densityConfig`, `lineMaxPx`,
-  `pullFromPrevious`/`pullFromNext`, `pushToPrevious`/`pushToNext`).
+  `pullFromPrevious`/`pullFromNext`, `pushToPrevious`/`pushToNext`,
+  `rebalanceLines`).
   `DENSITY_LEVELS` + `levelAt` + `groupSegments` live here: the level's
   `budgetPx/2` is handed to the builder as `maxLinePx`, and `groupSegments`
   builds the synthetic SRT cues the builder matches against (one per transcript
@@ -341,6 +349,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 | Key | Action |
 |-----|--------|
 | `← / →` | Move breakpoint word-by-word |
+| `R` | Re-apply the engine's two-line split to this subtitle |
 | click word | Set breakpoint after that word |
 | `Enter` / `S` | Split subtitle into two at the breakpoint |
 | `E` | Edit subtitle text (in place) |
@@ -391,7 +400,10 @@ neighbour pulls, the main-display pushes (line 1 → previous, line 2 → next),
 run each click moves, the hover highlight on both, undo, the refusal to empty a
 subtitle or a neighbour, the ends of the list, the empty prev/next states, dash
 re-derivation, and (in JSON mode) that a pull retimes both cues from the moved
-words and keeps them on the frame grid. A dash pass asserts the checkbox strips the dashes already
+words and keeps them on the frame grid. An `R` pass drags the break point off
+the balanced split and asserts the key restores it, that both lines come back
+inside `MAX_LINE_PX`, that it undoes, and that a second press writes nothing to
+the history. A dash pass asserts the checkbox strips the dashes already
 in the list (undoably), that nothing re-adds them while off — not a load, a
 split or a word move — and that turning it back on re-derives them without
 doubling. Uses `getTextWidth` stub (visual width) + media/localStorage

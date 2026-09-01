@@ -251,6 +251,7 @@
         { label: 'Previous subtitle', keys: ['↑', 'K'], fn: () => SrtEditor.prev() },
         { label: 'Move break point right (word by word)', keys: ['→'], fn: () => SrtEditor.moveBreak(1) },
         { label: 'Move break point left (word by word)', keys: ['←'], fn: () => SrtEditor.moveBreak(-1) },
+        { label: 'Re-apply the line break (auto two-line split)', keys: ['R'], fn: () => SrtEditor.rebalanceLines() },
         { label: 'Split here into two subtitles', keys: ['Enter', 'S'], fn: () => SrtEditor.split() },
         { label: 'Merge with next subtitle', keys: ['M'], fn: () => SrtEditor.mergeNext() },
         { label: 'Merge with previous subtitle', keys: ['N'], fn: () => SrtEditor.mergePrevious() },
@@ -371,7 +372,8 @@
 
     SrtShell.renderLegend('legendBody', [
         { title: 'Navigate', keys: [
-            ['← / →', 'move break point'], ['↓ / ↑ or J / K', 'next / prev subtitle'],
+            ['← / →', 'move break point'], ['R', 're-apply the line break'],
+            ['↓ / ↑ or J / K', 'next / prev subtitle'],
             ['Enter / S', 'split subtitle'],
         ]},
         { title: 'Edit', keys: [
@@ -586,6 +588,7 @@
         'ø': () => SrtEditor.moveWordFromNext(),
         'æ': () => SrtEditor.moveWordToNext(),
         's': 'split',
+        'r': () => SrtEditor.rebalanceLines(),
         'e': () => SrtEditor.enterEdit(),
         'Delete': 'remove',
         'd': 'remove',
