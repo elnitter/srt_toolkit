@@ -11,6 +11,8 @@
 //   3. Time each resulting chunk from the first/last word's start/end. When a
 //      chunk's word timings look implausible (very long word spans / big gaps),
 //      fall back to distributing the cue's SRT span proportionally by word length.
+//      Either way the cue is cut off `tailMaxS` (1.5 s) after the last spoken
+//      word, so it never hangs over trailing silence.
 //   4. Emit SRT and run it through the real shared `SrtEngine.processSRTText`
 //      (two-line visual wrap, continuation dashes, 80 ms gaps) so the srt-processor
 //      logic stays the single source of truth.
@@ -25,6 +27,15 @@ const DEFAULTS = {
     maxLinePx:   900,   // one subtitle line's width budget (srt-engine SPLIT threshold)
     wordDurMax:  3.0,   // s; a word spanning longer than this is considered unreliable
     gapMax:      3.0,   // s; gap to the next word longer than this is considered unreliable
+    // s; how long a cue may stay on screen after its last word is spoken. The
+    // cue end is capped at (last spoken word's end + this). It only ever
+    // SHORTENS a cue, so a chunk timed straight off its words — where the end
+    // already IS the last word's end — is unaffected. It bites where the end
+    // came from somewhere other than the words: the proportional fallback for
+    // unreliable timings (which spans the whole synthetic cue) and words whose
+    // `end` is missing, both of which otherwise leave the subtitle hanging over
+    // the silence at the end of a transcript segment.
+    tailMaxS:    1.5,
 };
 
 // ── Norwegian grammatical break points ────────────────────────────────────────
@@ -178,8 +189,26 @@ function chunkUnreliable(words, cfg) {
     return false;
 }
 
+// The last moment anything in this chunk is spoken, from the word data alone.
+// Deliberately the MAX over the words rather than "the last word's end": a
+// single word with a nonsense-early end would otherwise pull the cap in and
+// truncate a cue that is timed fine. Falls back to a word's `start` when it
+// carries no `end`, and returns null when the chunk has no usable timing at
+// all — in which case there is nothing to cap against.
+function lastSpokenEnd(words) {
+    let last = null;
+    for (const w of words) {
+        const e = numOrNull(w.end);
+        const t = e !== null ? e : numOrNull(w.start);
+        if (t !== null && (last === null || t > last)) last = t;
+    }
+    return last;
+}
+
 // Time a chunk from word timings. On unreliable timings, distribute the cue's
 // [segStart, segEnd] span proportionally across the chunk's words by length.
+// Either way the end is capped at `tailMaxS` after the last spoken word, so a
+// subtitle never hangs over the silence at the end of a segment.
 function alignChunk(words, segStart, segEnd, cfg) {
     let start, end;
     if (chunkUnreliable(words, cfg)) {
@@ -206,6 +235,9 @@ function alignChunk(words, segStart, segEnd, cfg) {
         if (start === null) start = segStart;
         if (end === null) end = segEnd;
     }
+    // Never linger more than `tailMaxS` past the last spoken word.
+    const spoken = lastSpokenEnd(words);
+    if (spoken !== null && cfg.tailMaxS > 0) end = Math.min(end, spoken + cfg.tailMaxS);
     if (end < start) end = start;
     return { startMs: Math.round(start * 1000), endMs: Math.round(end * 1000) };
 }

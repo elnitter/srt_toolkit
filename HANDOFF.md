@@ -47,6 +47,13 @@ model is not what the user wants. Do not build on it until that is settled.
    in both directions. See the feature note; the only shared-engine change is a
    `force` flag on `splitTextIntoTwoLines` that skips its "already fits on one
    line" early return.
+5. **A cue built from JSON is cut off 1.5 s after its last spoken word**
+   (`DEFAULTS.tailMaxS` + `lastSpokenEnd` in `builder-core.js`). Cues timed
+   straight off their words already ended there, so nothing moves for them; what
+   changes is the cases where the end came from the transcript *segment* instead
+   — unreliable word timings and words with no `end` — which used to leave the
+   subtitle sitting over seconds of silence. Applies to the standalone builder
+   too, since it is the same code path.
 
 ## Earlier rounds
 
@@ -304,7 +311,9 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   Premiere transcript `{ segments[].words[] }` builds the subtitles in JS from
   the JSON alone — no SRT needed. Words carry their JSON word timings, and
   word moves (`P/Å/Ø/Æ`) and splits retime the subtitles from those timings.
-  JSON words with no `end` get `end = start + duration`. No video is required
+  JSON words with no `end` get `end = start + duration`. A built cue is cut off
+  **1.5 s after its last spoken word** (`tailMaxS`, see the builder note), so it
+  never hangs over the silence at the end of a transcript segment. No video is required
   for JSON timing (video is only needed for the waveform / frame-nudge / play
   UX). Download SRT exports the current subs. When a file is present the
   buttons read **Replace SRT…/Replace JSON…** (naming whichever format is loaded)
@@ -437,6 +446,18 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   word-timed chunking). Now derives a word's `end = start + duration` when the
   JSON omits `end`, and returns `chunks` (word-timed, pre-wrap units) alongside
   the final SRT — the editor uses `chunks` to load word-timed subtitles.
+  `alignChunk` caps every cue's end at **`tailMaxS` (1.5 s) after the last
+  spoken word** (`DEFAULTS.tailMaxS`, overridable per call). The cap can only
+  ever shorten a cue, so a chunk timed straight off its words — where the end
+  already *is* the last word's end — is untouched. It bites where the end came
+  from somewhere other than the words: the proportional fallback for unreliable
+  timings, which spans the whole synthetic cue, and words carrying no `end`,
+  which fall back to the segment end. Both otherwise leave the subtitle sitting
+  over the trailing silence of a transcript segment. `lastSpokenEnd` is the
+  **max** over the chunk's words, not the last word's end, so one word with a
+  nonsense-early end can't pull the cap in and truncate a cue that was timed
+  fine. Applies to the standalone builder as well as the editor's JSON import —
+  it is the same code path.
   `splitIntoChunks` picks the fewest chunks, then aims each chunk at an *equal
   share* of the text still to place (so an early comma can't leave a three-word
   subtitle), with grammar weighted heavily (`CHUNK_GRAMMAR_PX_PER_POINT`) since
@@ -601,6 +622,14 @@ it, edits the text (including that first word) and asserts the span held, then
 runs a retiming operation and asserts it kept the hand-set start rather than the
 transcript's — plus that undo restores both span and word timing (the
 replace-don't-mutate rule) and that SRT tokens stay plain strings.
+A tail-cap pass builds from a transcript whose segment is declared to run six
+seconds past its last word (with a hole between words wide enough to trigger the
+proportional fallback) and asserts the cue ends within 1.5 s of the last word
+rather than at the segment end, that it does not end before the last word
+finishes, that a well-timed cue is left exactly on its last word, and that the
+tail is a named default rather than a number buried in `alignChunk`. The
+assertions allow one frame of slack for the editor's own grid snap, which rounds
+an end up after the builder has capped it.
 A force-lines pass drives `1` and `2` through the real keydown path: `1` keeps a
 cue the engine wrapped on one line and the line really is over `MAX_LINE_PX`
 (so the override is doing something), it is undoable, a second press writes

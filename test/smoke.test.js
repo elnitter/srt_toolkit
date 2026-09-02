@@ -1462,6 +1462,55 @@ async function testVideoPreview() {
     });
 }
 
+// A subtitle built from a transcript must never hang over the silence at the end
+// of a segment: its end is capped 1.5 s after the last spoken word.
+async function testTailCap() {
+    console.log('→ JSON build caps a subtitle 1.5s after the last spoken word');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const TAIL_MS = 1500;
+        const w = (text, start, duration) => ({ text, start, duration });
+        // Slack for the editor's own frame-grid snap, which rounds an end UP by
+        // at most one frame after the builder has capped it.
+        const slack = () => Ed.frameMs();
+
+        // A 4.1 s hole between two words makes the timings "unreliable", so the
+        // builder falls back to spreading the SEGMENT's span over the words —
+        // and this segment is declared to run to 12 s, long after anyone speaks.
+        // Without the cap the cue would sit on screen for six seconds of silence.
+        const lastWordEndMs = 5900;
+        Ed.loadJSON({
+            segments: [{
+                start: 0, end: 12.0,
+                words: [w('Hei', 0.0, 0.4), w('der', 0.5, 0.4), w('og', 5.0, 0.4), w('ha', 5.5, 0.4)],
+            }],
+        }, 'tail');
+        assert.strictEqual(Ed.count(), 1, 'one subtitle built');
+        const s = Ed.subs()[0];
+        assert.ok(s.endMs <= lastWordEndMs + TAIL_MS + slack(),
+            `cue ends within 1.5s of the last word (${s.endMs}ms vs ${lastWordEndMs + TAIL_MS}ms)`);
+        assert.ok(s.endMs >= lastWordEndMs,
+            `and not before the last word finishes (${s.endMs}ms vs ${lastWordEndMs}ms)`);
+        assert.ok(s.endMs < 12000, 'the segment end no longer decides the cue end');
+
+        // The cap only ever shortens: a cue timed straight off its own words is
+        // untouched, because its end already IS the last word's end.
+        Ed.loadJSON({
+            segments: [{
+                start: 1.0, end: 3.0,
+                words: [w('Alle', 1.0, 0.4), w('barn', 1.4, 0.4), w('i', 1.8, 0.2), w('Norge', 2.0, 0.5)],
+            }],
+        }, 'tight');
+        const t = Ed.subs()[0];
+        assert.ok(Math.abs(t.endMs - 2500) <= slack(),
+            `a well-timed cue still ends on its last word (${t.endMs}ms vs 2500ms)`);
+
+        // And the cap is configurable rather than hard-coded into alignChunk.
+        assert.strictEqual(window.SubtitleBuilder.DEFAULTS.tailMaxS, 1.5,
+            'the tail is a named default, in seconds');
+    });
+}
+
 async function testProcessor() {
     console.log('→ srt-processor/index.html');
     const sample = fs.readFileSync(path.join(ROOT, 'srt-processor/srt_with_issues.srt'), 'utf8');
@@ -1500,6 +1549,7 @@ async function testProcessor() {
         ['project export / import', testProjectRoundTrip],
         ['neighbour pull retimes from JSON', testNeighbourPullJson],
         ['video preview aspect + caption', testVideoPreview],
+        ['JSON build caps the subtitle tail', testTailCap],
         // processor covered inside testManualEditor? no — separate:
     ];
     for (const [label, fn] of checks) {
