@@ -154,10 +154,12 @@
 
     // Split a token array into two visual-width lines, preserving token objects
     // (and their timing) across the break.
-    function splitTokensLines(tokens) {
+    // `force` wraps onto two lines even when the text would fit on one — only
+    // the "force two lines" command passes it.
+    function splitTokensLines(tokens, force) {
         if (tokens.length <= 1) return [tokens.slice(), []];
         const texts = tokens.map(tokText);
-        const two = SrtEngine.splitTextIntoTwoLines(texts.join(' '), state.lineMaxPx);
+        const two = SrtEngine.splitTextIntoTwoLines(texts.join(' '), state.lineMaxPx, force);
         const lines = two.split('\n');
         if (lines.length < 2) return [tokens.slice(), []];
         // The engine works on words; map the word count of line 1 back onto the
@@ -818,6 +820,44 @@
         commit();
         setLines(s, toks);
         toast('Line break re-applied');
+        refreshAll();
+        pushHistory();
+    };
+
+    // Force the subtitle onto ONE line, however long it is. Deliberately ignores
+    // the line budget — `R` and every automatic wrap respect `MAX_LINE_PX`, so
+    // this is the only way to keep a cue on one line when the engine would split
+    // it. Nothing downstream re-wraps on its own, but an edit, a split or a word
+    // move goes through `setLines` and will undo it.
+    editor.forceOneLine = function () {
+        const s = editor.active();
+        if (!s) return;
+        if (!s.line2.length) { toast('Already one line'); return; }
+        const toks = [...s.line1, ...s.line2];
+        commit();
+        s.line1 = toks;
+        s.line2 = [];
+        toast('Forced onto one line');
+        refreshAll();
+        pushHistory();
+    };
+    // Force the subtitle onto TWO lines, however short it is — the break goes
+    // where the engine's balance + grammar ranking wants it (the same ranking
+    // `R` uses; the difference is only that the "it already fits on one line"
+    // early return is skipped). A cue that is already two lines is left alone:
+    // moving an existing break is `R`'s job, not this one.
+    editor.forceTwoLines = function () {
+        const s = editor.active();
+        if (!s) return;
+        if (s.line2.length) { toast('Already two lines — R re-applies the balanced break'); return; }
+        const toks = [...s.line1, ...s.line2];
+        if (toks.length < 2) { toast('Needs at least two words to make two lines'); return; }
+        const [l1, l2] = splitTokensLines(toks, true);
+        if (!l2.length) { toast('Nothing to break on'); return; }
+        commit();
+        s.line1 = l1;
+        s.line2 = l2;
+        toast('Forced onto two lines');
         refreshAll();
         pushHistory();
     };

@@ -285,13 +285,19 @@ function lineBreakScore(words, i) {
 // lines, and without the override every such subtitle would land in the
 // "nothing fits" fallback below — losing the balance + grammar ranking that is
 // the whole point of this function.
-function splitTextIntoTwoLines(text, maxLinePx) {
+//
+// `force` breaks the text in two even when it would fit on one line. Only the
+// editor's "force two lines" command passes it: the pipeline must keep returning
+// short text untouched. Everything after the early return is unchanged — when
+// the whole text fits, every candidate break fits too, so the same balance +
+// grammar ranking picks where the line turns.
+function splitTextIntoTwoLines(text, maxLinePx, force) {
     const budget = maxLinePx > 0 ? maxLinePx : MAX_LINE_PX;
     const words = text.split(' ').filter(w => w.length > 0);
     if (words.length <= 1) return text;
 
     const totalWidth = getTextWidth(words.join(' '), SPLIT_FONT);
-    if (totalWidth <= budget) return text;
+    if (totalWidth <= budget && !force) return text;
 
     // Two tiers:
     //   1. Breaks where BOTH lines fit the line budget. Among those the cost is

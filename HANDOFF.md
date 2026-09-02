@@ -43,6 +43,10 @@ model is not what the user wants. Do not build on it until that is settled.
    The white `.me-screen` frame is unchanged and is still where you edit; the
    floater is the second, faithful view. That was a deliberate choice over
    merging the two.
+4. **`1` / `2` force one / two lines** — the manual override of the width budget
+   in both directions. See the feature note; the only shared-engine change is a
+   `force` flag on `splitTextIntoTwoLines` that skips its "already fits on one
+   line" early return.
 
 ## Earlier rounds
 
@@ -106,6 +110,19 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   which way round is "on" isn't guessable and getting it wrong silently changes
   every split. The badge only appears for JSON imports: SRT word tokens carry no
   timing, so there is nothing there for the toggle to switch off.
+- **Force one / two lines** (`1` → `forceOneLine`, `2` → `forceTwoLines`): the
+  manual override of the width budget, in both directions. Everything automatic
+  in the editor respects `MAX_LINE_PX`, so `1` is the only way to keep a long cue
+  on a single line, and `2` the only way to break a cue that fits on one.
+  `2` puts the break where the engine's balance + grammar ranking wants it — the
+  same ranking `R` uses; the only difference is that
+  `splitTextIntoTwoLines`'s "it already fits on one line" early return is
+  skipped (`force`, threaded through `splitTokensLines`). **`2` leaves an
+  existing two-line break alone** — moving one is `R`'s job, not this one — and
+  `1` on a one-line cue does nothing. Both no-ops skip `commit`/`pushHistory`
+  so an idle press doesn't fill the undo stack and browser history.
+  Neither sticks against later automatic wrapping: an edit, split, merge or word
+  move goes through `setLines` and re-wraps normally.
 - **Re-apply the line break** (`R`, `rebalanceLines`): runs the engine's
   `splitTextIntoTwoLines` over the subtitle as it now stands and puts the break
   where the balance + grammar ranking wants it. Word moves, pushes, pulls and
@@ -406,8 +423,12 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `processSRTText` takes a `dashes` option (default true) that suppresses
   writing the `– … –` continuation pair while still reporting it; the editor
   passes the checkbox through, srt-processor doesn't pass it at all.
-  `splitTextIntoTwoLines(text, maxLinePx)` and `processSRTText`'s `maxLinePx`
-  option override the one-line budget (default `MAX_LINE_PX`). This exists for
+  `splitTextIntoTwoLines(text, maxLinePx, force)` and `processSRTText`'s
+  `maxLinePx` option override the one-line budget (default `MAX_LINE_PX`).
+  `force` skips the "text already fits on one line" early return so the editor's
+  `2` can break a short cue; nothing else passes it, and the ranking after that
+  point is untouched — when the whole text fits, every candidate break fits too,
+  so balance + grammar still decide where the line turns. This exists for
   the editor's longest density stop — a subtitle wider than two standard lines
   must still be split by the balance + grammar ranking rather than the
   "nothing fits" fallback. `MAX_LINE_PX` itself is unchanged, so every caller
@@ -441,7 +462,8 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `density`/`setDensity`/`densityLabel`/`densityLevels`, `canRebuildJSON`,
   `rebuildFromJSON`, `dashes`/`setDashes`, `densityConfig`, `lineMaxPx`,
   `pullFromPrevious`/`pullFromNext`, `pushToPrevious`/`pushToNext`,
-  `rebalanceLines`, `retiming`/`setRetiming`/`toggleRetiming`,
+  `rebalanceLines`, `forceOneLine`/`forceTwoLines`,
+  `retiming`/`setRetiming`/`toggleRetiming`,
   `projectJSON`/`loadProject`/`isProjectData`).
   `DENSITY_LEVELS` + `levelAt` + `groupSegments` live here: the level's
   `budgetPx/2` is handed to the builder as `maxLinePx`, and `groupSegments`
@@ -502,6 +524,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 |-----|--------|
 | `← / →` | Move breakpoint word-by-word |
 | `R` | Re-apply the engine's two-line split to this subtitle |
+| `1` / `2` | Force onto one line / two lines, whatever the length |
 | `T` | JSON retiming on / off (splits + word moves) |
 | click word | Set breakpoint after that word |
 | `Enter` / `S` | Split subtitle into two at the breakpoint |
@@ -578,6 +601,14 @@ it, edits the text (including that first word) and asserts the span held, then
 runs a retiming operation and asserts it kept the hand-set start rather than the
 transcript's — plus that undo restores both span and word timing (the
 replace-don't-mutate rule) and that SRT tokens stay plain strings.
+A force-lines pass drives `1` and `2` through the real keydown path: `1` keeps a
+cue the engine wrapped on one line and the line really is over `MAX_LINE_PX`
+(so the override is doing something), it is undoable, a second press writes
+nothing to the history, `2` puts it back at the same break the engine chose, `2`
+also breaks a cue that fits on one line — balanced, not orphaned — and leaves an
+existing two-line break alone. It also asserts the shared engine is unchanged for
+every other caller: short text stays on one line unless the `force` flag is
+passed.
 A video-preview pass asserts the caption is drawn on the cue's own two lines and
 follows the break point, that `lockAspect` puts the frame on 16:9 and then on
 9:16 (marking the tall one `.me-portrait`), that the native controls are off, and

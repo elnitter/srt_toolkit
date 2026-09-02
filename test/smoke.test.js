@@ -952,6 +952,86 @@ har rett på beskyttelse mot vold og overgrep i hele Norge og det er noe vi alle
     });
 }
 
+// `1` and `2` override the width budget in both directions: keep a long cue on
+// one line, or break a short one onto two. Everything automatic in the editor
+// respects MAX_LINE_PX, so these are the only way out of it.
+async function testForceLines() {
+    console.log('→ srt-manual-editor 1 / 2 force one / two lines');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const doc = window.document;
+        const E = window.SrtEngine;
+        const key = k => doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true }));
+        Ed.setDashes(false);
+
+        // A cue the engine wraps on its own — `1` must keep it on one line even
+        // though the line then busts the budget.
+        Ed.loadSRT(`1
+00:00:01,000 --> 00:00:06,000
+har rett på beskyttelse mot vold og overgrep i hele Norge og det er noe vi alle må ta på alvor
+`, 'force');
+        Ed.setActive(0);
+        const s = () => Ed.subs()[0];
+        const wrapped = Ed.subText(s());
+        assert.strictEqual(wrapped.split('\n').length, 2, 'loads wrapped onto two lines');
+
+        key('1');
+        const one = Ed.subText(s());
+        assert.strictEqual(one.split('\n').length, 1, '1 forces the cue onto a single line');
+        assert.strictEqual(one, wrapped.replace('\n', ' '), 'the words are unchanged, only the break is gone');
+        assert.ok(window.getTextWidth(one, E.SPLIT_FONT) > E.MAX_LINE_PX,
+            'the forced line really is over the budget — the override is doing something');
+        assert.ok(!/\n/.test(Ed.srtText().split('\n\n')[0].split('\n').slice(2).join('\n').trim()),
+            'the export carries the single line');
+
+        // Undoable, and a second press is a no-op that stays out of the history.
+        Ed.undo();
+        assert.strictEqual(Ed.subText(s()), wrapped, '1 is undoable');
+        Ed.redo();
+        let before = window.localStorage.getItem('srt-manual-editor-state');
+        key('1');
+        assert.strictEqual(Ed.subText(s()), one, 'a second 1 changes nothing');
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-state'), before,
+            'the no-op is not pushed onto the history');
+
+        // `2` puts it back on two lines, at the balanced + grammatical break.
+        key('2');
+        assert.strictEqual(Ed.subText(s()), wrapped, '2 breaks it at the same place the engine would');
+
+        // A cue that fits on one line is still forced onto two by `2`, and the
+        // break lands where the balance ranking wants it.
+        Ed.loadSRT(`1
+00:00:01,000 --> 00:00:04,000
+Alle barn i Norge har rett på beskyttelse
+`, 'force-short');
+        Ed.setActive(0);
+        assert.strictEqual(Ed.subText(s()).split('\n').length, 1, 'the short cue loads on one line');
+        key('2');
+        const lines = Ed.subText(s()).split('\n');
+        assert.strictEqual(lines.length, 2, '2 forces a short cue onto two lines');
+        assert.strictEqual(lines.join(' '), 'Alle barn i Norge har rett på beskyttelse', 'no words lost');
+        const [w1, w2] = lines.map(l => window.getTextWidth(l, E.SPLIT_FONT));
+        assert.ok(Math.abs(w1 - w2) < window.getTextWidth(lines.join(' '), E.SPLIT_FONT) / 2,
+            `the forced break is balanced, not an orphan (${w1}/${w2})`);
+
+        // Already two lines: `2` leaves an existing break alone — moving it is R's job.
+        Ed.setBreakAt(0);
+        const moved = Ed.subText(s());
+        before = window.localStorage.getItem('srt-manual-editor-state');
+        key('2');
+        assert.strictEqual(Ed.subText(s()), moved, '2 leaves an existing two-line break where it is');
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-state'), before,
+            'that no-op stays out of the history too');
+
+        // The shared engine is untouched for every other caller: a short line is
+        // still returned unwrapped unless the force flag is passed.
+        const short = 'Alle barn i Norge';
+        assert.strictEqual(E.splitTextIntoTwoLines(short), short, 'the engine still leaves short text on one line');
+        assert.strictEqual(E.splitTextIntoTwoLines(short, 0, true).split('\n').length, 2,
+            'the force flag is what breaks it');
+    });
+}
+
 // Clicking a word in the MAIN display pushes a run out of the current subtitle,
 // in the direction of the line it sits on: line 1 takes the word and everything
 // before it back to the previous subtitle, line 2 takes the word and everything
@@ -1413,6 +1493,7 @@ async function testProcessor() {
         ['neighbour previews + word pull', testNeighbourPull],
         ['click-a-word pushes the run out', testWordPush],
         ['R re-applies the line break', testRebalance],
+        ['1 / 2 force one / two lines', testForceLines],
         ['T toggles JSON retiming', testRetimeToggle],
         ['autosave survives a failing history write', testAutosave],
         ['manual timing written back onto words', testTimingWriteBack],
