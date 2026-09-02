@@ -284,17 +284,25 @@
     resize: vertical;
 }
 
-/* ── Floating video (small, top-left, out of the way) ───────────────────── */
+/* ── Floating video preview (small, top-left, out of the way) ────────────── */
+/* The frame is locked to the loaded file's own aspect ratio by JS
+   (`SrtShell.lockAspect`), so there is nothing to letterbox and a vertical clip
+   gets a tall window. `container-type: size` is what lets the caption below be
+   sized in `cqh` — a share of the FRAME height rather than of the page. */
 .me-float-video {
     position: fixed; top: 14px; left: 14px; z-index: 30;
     width: 260px; min-width: 140px; max-width: 80vw;
-    height: 170px; min-height: 90px;
+    height: 146px; min-height: 90px;
     background: #000; border: 1.5px solid var(--border);
     border-radius: 10px; overflow: hidden;
     box-shadow: 0 6px 24px rgba(0,0,0,.25);
     touch-action: none;
+    container-type: size;
 }
-.me-float-video video { width: 100%; height: 100%; display: block; object-fit: contain; pointer-events: none; }
+/* `cover`, not `contain`: the frame already matches the file's ratio, so there
+   is nothing to fit — and `contain` would silently re-introduce the black bars
+   the aspect lock exists to remove if the ratio is ever a hair off. */
+.me-float-video video { width: 100%; height: 100%; display: block; object-fit: cover; pointer-events: none; }
 .me-float-video .me-resize-handle {
     position: absolute; right: 0; bottom: 0; width: 18px; height: 18px;
     cursor: nwse-resize; opacity: .5; color: #fff; font-size: 14px; line-height: 1;
@@ -302,13 +310,23 @@
 }
 .me-float-video .me-resize-handle:hover { opacity: 1; }
 .me-float-video.me-dragging { box-shadow: 0 8px 30px rgba(0,0,0,.35); cursor: nwse-resize; }
+/* The caption is a PREVIEW of the burned-in subtitle, so it is sized as a share
+   of the frame height, not in page pixels: the engine's model is a 48px Lato
+   line on a 1080-high frame, i.e. 48/1080 = 4.444% of the height. At any window
+   size the subtitle therefore occupies the same proportion of the picture it
+   will occupy in the finished file. `4.444cqh` reads that off the container, so
+   no JS has to run on resize. */
 .me-float-video .me-float-caption {
-    position: absolute; left: 0; right: 0; bottom: 3%;
+    position: absolute; left: 2%; right: 2%; bottom: 5%;
     color: #fff; text-align: center; font-weight: 700;
     font-family: 'Lato', sans-serif; line-height: 1.15;
-    font-size: clamp(0.8rem, 2vw, 1.1rem);
+    font-size: 4.444cqh;
     text-shadow: 0 1px 6px rgba(0,0,0,.85); pointer-events: none;
 }
+/* Vertical video: subtitles sit well above the bottom, clear of the player
+   chrome social apps stack over a 9:16 frame. Set by `lockAspect` when the
+   file's ratio is < 1. */
+.me-float-video.me-portrait .me-float-caption { bottom: 25%; }
 .me-float-empty {
     color: var(--text-muted); font-size: 0.72rem; padding: 18px;
     text-align: center;

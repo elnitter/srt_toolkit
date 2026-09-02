@@ -30,6 +30,19 @@ model is not what the user wants. Do not build on it until that is settled.
    Also on `L` and in the command palette. The stop names got shorter
    (`Shortest / Short / Standard / Long / Longest`) so they fit the button, with
    the old wording moved to a per-stop `note` shown in the picker.
+3. **The floating video became a real preview of the burned-in subtitle.** Three
+   things changed together; see the feature note for the numbers and why they
+   are what they are. The frame **locks to the loaded file's own aspect ratio**
+   (`SrtShell.lockAspect`, fired from the video's `loadedmetadata`), so a 9:16
+   clip gets a tall window instead of black bars in a landscape box. The caption
+   is **sized as a share of the frame height** (`4.444cqh`) rather than in page
+   pixels, and is drawn on the **cue's own two lines** instead of one string that
+   re-wrapped to the window width. **Native controls are gone** — the control bar
+   sat exactly where the subtitle is, and it was never clickable anyway (the
+   whole surface is a drag handle).
+   The white `.me-screen` frame is unchanged and is still where you edit; the
+   floater is the second, faithful view. That was a deliberate choice over
+   merging the two.
 
 ## Earlier rounds
 
@@ -160,9 +173,44 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   A failed save (quota, private mode) toasts once and shows `⚠ not saved` in the
   toolbar rather than failing quietly; a good save shows `saved HH:MM:SS`
   (`onSaved` → `renderSavedAt`, `editor.lastSavedAt`).
-- **Floating video**: fixed top-left; drag the `↘` corner to resize, drag
+- **Floating video preview**: fixed top-left; drag the `↘` corner to resize, drag
   elsewhere to move. Auto-skips to the active subtitle's start on selection
   change. **Size + position persist** to localStorage across sessions.
+  It is a **preview of the burned-in subtitle**, not just a monitor, which is
+  what fixes the three numbers below:
+  - **The frame takes the file's aspect ratio.** `loadedmetadata` reads
+    `videoWidth/videoHeight` and calls `SrtShell.lockAspect('floatVideo', r)`;
+    from then on a resize drags the **width** and the height follows, so the
+    frame is never letterboxed and a vertical clip gets a tall window. The
+    corner still tracks the cursor diagonally (the drag takes whichever axis
+    moved further). A portrait ratio adds `.me-portrait`. The height is capped at
+    `innerHeight - 40` and the width re-derived, so a 9:16 file replacing a 16:9
+    one can't push the frame off screen. `<video>` is `object-fit: cover` — the
+    frame already matches the file, and `contain` would quietly bring the black
+    bars back on a rounding mismatch. In jsdom (and before first layout)
+    `offsetWidth` is 0, so `currentWidth()` falls back to the inline width and
+    then to the stylesheet's.
+  - **The caption is sized as a share of the frame height, not in page pixels.**
+    `container-type: size` on `.me-float-video` plus `font-size: 4.444cqh` on
+    the caption. The number is the engine's own model read as a proportion: a
+    48px Lato line (`SPLIT_FONT`) on a 1080-high frame is 48/1080 = 4.444%. So
+    the subtitle occupies the same share of the picture at any window size, and
+    the engine's 900px `MAX_LINE_PX` is 46.9% of the frame width. **If
+    `SPLIT_FONT` or the assumed 1080 reference frame ever changes, this number
+    has to move with it** — nothing derives it at runtime.
+  - **Vertical placement differs by orientation**: `bottom: 5%` for landscape,
+    `25%` under `.me-portrait`, since 9:16 subtitles have to clear the chrome
+    social players stack over the bottom of the frame.
+  - **No native controls** (`videoEl.controls = false` in both load paths). The
+    bar rendered over the bottom of the frame — where the subtitle is — and it
+    was never usable anyway, since `pointer-events: none` on the video makes the
+    whole surface a drag handle. Playback is keyboard-driven: `Space` /
+    `Ctrl+Space` / `Ctrl+Shift+Space`, with the waveform for fine positioning.
+  - The caption is rendered as the cue's **own two lines**
+    (`renderPreviewCaption` in `app.js`, one `.me-float-line` per line), not as
+    `subText`'s newline-joined string — HTML collapses that `\n`, so the old
+    caption physically could not show a bad line break. It re-renders with every
+    selection and break move.
 - **Zoomed waveform**: the video's audio is decoded (Web Audio) on load and a
   waveform strip renders under the subtitle editor, showing the active
   subtitle's span ±500ms so you can verify it starts at the right place. A
@@ -412,7 +460,8 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 - `srt-manual-editor/editor-shared.js` — file/video/drop/download/toast/keymap
   wiring (plain-key handler skips ⌘/Ctrl/Alt combos), `renderLegend` (grouped
   quicksheet), `bindLegendToggle` (collapsible sidebar, persisted),
-  `makeFloating` (drag/move/resize, persisted rect). `readSubtitleFile` is the
+  `makeFloating` (drag/move/resize, persisted rect) + `lockAspect` (ties a
+  floater to the loaded video's width/height ratio). `readSubtitleFile` is the
   single entry point for all three formats — a `.json` carrying the project
   marker goes to `SrtEditor.loadProject`, any other `.json` to
   `SrtEditor.loadJSON`,
@@ -426,8 +475,10 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   (`applyFontSize`/`measureRefWidth`, see `.me-screen` above).
 - `srt-manual-editor/editor.css` — styles incl. `.me-float-video`,
   `.me-word`, `.me-edit-box`, `.me-editor`, `.me-screen`, `.me-neighbour`,
-  and `.me-den-*` (the subtitle-length picker, built on the `.me-fr-*` dialog
-  shell).
+  `.me-den-*` (the subtitle-length picker, built on the `.me-fr-*` dialog
+  shell), and `.me-float-caption` / `.me-portrait` (the proportional subtitle
+  preview — `.me-float-video` carries `container-type: size` so the caption can
+  be sized in `cqh`).
   `--me-screen-w` is set on `.me-editor` (not `.me-screen`) so the neighbour
   previews inherit it and line up with the frame.
   `.me-screen` is the subtitle frame around the two lines: **white background,
@@ -527,6 +578,10 @@ it, edits the text (including that first word) and asserts the span held, then
 runs a retiming operation and asserts it kept the hand-set start rather than the
 transcript's — plus that undo restores both span and word timing (the
 replace-don't-mutate rule) and that SRT tokens stay plain strings.
+A video-preview pass asserts the caption is drawn on the cue's own two lines and
+follows the break point, that `lockAspect` puts the frame on 16:9 and then on
+9:16 (marking the tall one `.me-portrait`), that the native controls are off, and
+that deselecting empties the caption rather than leaving a stale cue on it.
 Note: compare restored arrays as JSON, not with `deepStrictEqual` — a project
 parsed by Node's `JSON` and the jsdom-created originals have different `Array`
 prototypes, so a strict compare fails on the realm rather than the contents. A dash pass asserts the checkbox strips the dashes already
@@ -563,6 +618,16 @@ intermittently fail).
       of the floating video, and the resume banner. Also the subtitle-length
       toolbar button + picker, the continuation-dash checkbox, and the
       white/black subtitle frame against the white editor card.
+- [ ] **Verify the preview against a real render.** The caption's 4.444% of frame
+      height comes from the engine's 48px-on-1080 model, not from a measured
+      output — put the same cue through the real burn-in and compare. Same for
+      the 5% / 25% bottom margins (landscape / vertical). All three are one-line
+      changes in `editor.css` (`.me-float-caption`, `.me-portrait`).
+      Also worth checking with an actual 9:16 file that the frame doesn't fight
+      the `innerHeight - 40` cap on a short window.
+- [ ] **Preview has no way to be hidden.** With the native controls gone the
+      floater is purely a preview, so a close/dock toggle (already noted below)
+      matters more than it did — there is now nothing to interact with in it.
 - [ ] **Drag-edit timing on the waveform**: frame-step keys + markers exist;
       adding draggable markers on the waveform strip would be a natural next
       step for re-timing.

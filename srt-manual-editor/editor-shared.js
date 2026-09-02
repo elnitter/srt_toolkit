@@ -59,7 +59,10 @@
             if (f) {
                 const url = URL.createObjectURL(f);
                 videoEl.src = url;
-                videoEl.controls = true;
+                // No native controls: the bar would sit over the bottom of the
+                // frame — exactly where the subtitle is — and playback is
+                // keyboard-driven anyway (Space / Ctrl+Space / Ctrl+Shift+Space).
+                videoEl.controls = false;
                 SrtEditor.setVideo(videoEl);
                 SrtEditor.setVideoName(f.name);
                 shell.onVideoLoaded && shell.onVideoLoaded(videoEl);
@@ -76,7 +79,7 @@
             if (f) {
                 const name = (f.name || '').toLowerCase();
                 if (name.endsWith('.json') || name.endsWith('.srt') || f.type.startsWith('text/')) readSubtitleFile(f);
-                else { videoEl.src = URL.createObjectURL(f); videoEl.controls = true; SrtEditor.setVideo(videoEl); SrtEditor.setVideoName(f.name); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); shell.onVideoNameChanged && shell.onVideoNameChanged(); decodeWaveform(f); }
+                else { videoEl.src = URL.createObjectURL(f); videoEl.controls = false; SrtEditor.setVideo(videoEl); SrtEditor.setVideoName(f.name); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); shell.onVideoNameChanged && shell.onVideoNameChanged(); decodeWaveform(f); }
             }
         });
 
@@ -253,6 +256,12 @@
     // el: the container (position: fixed). handle: the corner element to resize.
     // Dragging the handle resizes; dragging anywhere else on el moves it.
     // Size + position are persisted to localStorage and restored next session.
+    //
+    // An element may also be ASPECT-LOCKED (see `shell.lockAspect`): once the
+    // video's real dimensions are known, the frame follows them, so a 9:16 file
+    // gets a tall window and nothing is ever letterboxed. When locked, a resize
+    // drives the WIDTH only and the height is derived.
+    const floaters = {};
     shell.makeFloating = (elId, handleId, storageKey) => {
         const el = document.getElementById(elId);
         const handle = document.getElementById(handleId);
@@ -261,6 +270,43 @@
 
         const minW = parseInt(getComputedStyle(el).minWidth, 10) || 140;
         const minH = parseInt(getComputedStyle(el).minHeight, 10) || 90;
+        // Aspect ratio (width / height) once a video has reported its size.
+        let aspect = 0;
+        // Height that goes with the current width under the lock, clamped so a
+        // very wide file can't produce a sliver and a tall one can't run off the
+        // screen. The width is what the user drags, so it is authoritative.
+        function heightFor(w) { return Math.max(minH, Math.round(w / aspect)); }
+        // The width the frame is currently at. `offsetWidth` is the truth once
+        // laid out, but it is 0 before first layout (and in jsdom, which does no
+        // layout at all), so fall back to the inline width a resize/restore set
+        // and finally to the stylesheet's own width.
+        function currentWidth() {
+            const inline = parseFloat(el.style.width);
+            if (inline > 0) return inline;
+            if (el.offsetWidth > 0) return el.offsetWidth;
+            return parseFloat(getComputedStyle(el).width) || minW;
+        }
+        function applyAspect() {
+            if (!aspect) return;
+            const w = Math.max(minW, currentWidth());
+            // Keep the frame inside the viewport when a portrait video suddenly
+            // makes it much taller than the landscape one it replaced.
+            const maxH = Math.max(minH, window.innerHeight - 40);
+            let h = heightFor(w);
+            let width = w;
+            if (h > maxH) { h = maxH; width = Math.max(minW, Math.round(h * aspect)); }
+            el.style.width = width + 'px';
+            el.style.height = h + 'px';
+            save();
+        }
+        floaters[elId] = {
+            setAspect(ratio) {
+                if (!(ratio > 0)) return;
+                aspect = ratio;
+                el.classList.toggle('me-portrait', ratio < 1);
+                applyAspect();
+            },
+        };
 
         function save() {
             try {
@@ -309,6 +355,16 @@
             el.classList.add('me-dragging');
             function move(ev) {
                 const w = Math.max(minW, startW + (ev.clientX - startX));
+                if (aspect) {
+                    // Locked: the drag sets the width, the height follows. Take
+                    // whichever axis the pointer moved further on so the corner
+                    // still tracks the cursor diagonally.
+                    const fromH = Math.max(minH, startH + (ev.clientY - startY)) * aspect;
+                    const width = Math.max(minW, Math.round(Math.max(w, fromH)));
+                    el.style.width = width + 'px';
+                    el.style.height = heightFor(width) + 'px';
+                    return;
+                }
                 const h = Math.max(minH, startH + (ev.clientY - startY));
                 el.style.width = w + 'px';
                 el.style.height = h + 'px';
@@ -326,6 +382,14 @@
         el.addEventListener('pointerdown', startMove);
         handle.addEventListener('pointerdown', startResize);
         handle.addEventListener('click', e => e.stopPropagation());
+    };
+
+    // Lock a floating element to a width/height ratio — called once the video
+    // reports its real dimensions, so the preview frame matches the file rather
+    // than letterboxing it inside a fixed box.
+    shell.lockAspect = (elId, ratio) => {
+        const f = floaters[elId];
+        if (f) f.setAspect(ratio);
     };
 
     window.SrtShell = shell;

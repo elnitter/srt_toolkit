@@ -84,7 +84,11 @@
         </div>
     </div>
 
-    <!-- Floating video: small, top-left, out of the way -->
+    <!-- Floating video: a true preview of the burned-in subtitle. The frame is
+         locked to the file's own aspect ratio (16:9, 9:16, anything), and the
+         caption is sized as a share of the frame HEIGHT, so what you see is
+         proportionally what you get at any window size. No player chrome —
+         playback is keyboard-driven (Space / Ctrl+Space / Ctrl+Shift+Space). -->
     <div class="me-float-video" id="floatVideo">
         <video id="video" playsinline></video>
         <div class="me-float-caption" id="floatCaption"></div>

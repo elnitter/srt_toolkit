@@ -1328,6 +1328,60 @@ async function testNeighbourPullJson() {
     });
 }
 
+// The floating video is a PREVIEW of the burned-in subtitle: the frame takes the
+// file's own aspect ratio (so a vertical clip isn't letterboxed into a landscape
+// box, and its caption sits higher), and the caption is drawn on the cue's own
+// two lines so a bad line break is visible there.
+async function testVideoPreview() {
+    console.log('→ srt-manual-editor video preview (aspect + caption)');
+    await loadPage('srt-manual-editor/index.html', ({ window }) => {
+        const Ed = window.SrtEditor;
+        const doc = window.document;
+        const box = doc.getElementById('floatVideo');
+        const cap = doc.getElementById('floatCaption');
+        assert.ok(box && cap, 'preview frame + caption present');
+        // No player chrome — the control bar would sit exactly where the
+        // subtitle is, and playback is keyboard-driven.
+        assert.ok(!doc.getElementById('video').controls, 'no native video controls');
+
+        // Long enough that the engine wraps it — the preview has to show the
+        // break where the cue actually has it.
+        Ed.loadSRT('1\n00:00:01,000 --> 00:00:06,000\n' +
+            'Alle barn i Norge har gjennom Barnekonvensjonen rett på beskyttelse ' +
+            'mot vold og mot alle former for overgrep\n', 'preview');
+        Ed.setActive(0);
+        const s = Ed.active();
+        assert.ok(s.line2.length, 'the sample cue really is two lines');
+        const lines = Array.from(cap.querySelectorAll('.me-float-line')).map(d => d.textContent);
+        assert.strictEqual(lines.length, 2, `caption drawn on the cue's own two lines (got ${lines.length})`);
+        assert.strictEqual(lines.join('\n'), Ed.subText(s), 'the caption breaks exactly where the cue breaks');
+
+        // Moving the break moves it in the preview too.
+        Ed.moveBreak(-1);
+        assert.strictEqual(
+            Array.from(cap.querySelectorAll('.me-float-line')).map(d => d.textContent).join('\n'),
+            Ed.subText(Ed.active()), 'the preview follows the break point');
+
+        // Landscape: the frame follows 16:9 and the caption sits near the bottom.
+        window.SrtShell.lockAspect('floatVideo', 16 / 9);
+        assert.ok(!box.classList.contains('me-portrait'), 'a wide file is not marked portrait');
+        const w = parseInt(box.style.width, 10), h = parseInt(box.style.height, 10);
+        assert.ok(Math.abs(w / h - 16 / 9) < 0.02, `frame locked to 16:9 (${w}×${h})`);
+
+        // Vertical: the frame goes tall and the caption is lifted clear of the
+        // player chrome social apps stack over a 9:16 picture.
+        window.SrtShell.lockAspect('floatVideo', 9 / 16);
+        assert.ok(box.classList.contains('me-portrait'), 'a tall file is marked portrait');
+        const w2 = parseInt(box.style.width, 10), h2 = parseInt(box.style.height, 10);
+        assert.ok(h2 > w2, `portrait frame is taller than it is wide (${w2}×${h2})`);
+        assert.ok(Math.abs(w2 / h2 - 9 / 16) < 0.05, `frame locked to 9:16 (${w2}×${h2})`);
+
+        // Deselecting clears the preview rather than leaving a stale cue on it.
+        Ed.remove();
+        assert.strictEqual(cap.children.length, 0, 'no subtitle selected leaves the preview empty');
+    });
+}
+
 async function testProcessor() {
     console.log('→ srt-processor/index.html');
     const sample = fs.readFileSync(path.join(ROOT, 'srt-processor/srt_with_issues.srt'), 'utf8');
@@ -1364,6 +1418,7 @@ async function testProcessor() {
         ['manual timing written back onto words', testTimingWriteBack],
         ['project export / import', testProjectRoundTrip],
         ['neighbour pull retimes from JSON', testNeighbourPullJson],
+        ['video preview aspect + caption', testVideoPreview],
         // processor covered inside testManualEditor? no — separate:
     ];
     for (const [label, fn] of checks) {

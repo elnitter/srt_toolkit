@@ -140,7 +140,7 @@
             $('focusTime').textContent = '';
             $('line1').textContent = '';
             $('line2').textContent = '';
-            $('floatCaption').textContent = '';
+            renderPreviewCaption(null);
             return;
         }
         $('focusTitle').textContent = `#${s.id}`;
@@ -177,7 +177,26 @@
         bindRunHover(c2, (hovered, j) => j >= hovered);
         if (!s.line1.length) l1.innerHTML = '<span class="me-nobrk">—</span>';
         if (!s.line2.length) l2.innerHTML = '<span class="me-nobrk">— (single line)</span>';
-        $('floatCaption').textContent = SrtEditor.subText(s);
+        renderPreviewCaption(s);
+    }
+
+    // The caption over the video is a preview, not a label: it has to break
+    // exactly where the cue breaks, so it is drawn as the cue's own two lines
+    // rather than as one string left to re-wrap at the window's width. (A single
+    // `textContent` with a `\n` in it collapses to one line in HTML, which is
+    // what made the old caption unable to show a bad line break at all.)
+    function renderPreviewCaption(s) {
+        const cap = $('floatCaption');
+        if (!cap) return;
+        cap.innerHTML = '';
+        if (!s) return;
+        [s.line1, s.line2].forEach(line => {
+            if (!line || !line.length) return;
+            const div = document.createElement('div');
+            div.className = 'me-float-line';
+            div.textContent = line.map(wordText).join(' ');
+            cap.appendChild(div);
+        });
     }
 
     function renderList() {
@@ -411,6 +430,16 @@
     SrtShell.onVideoNameChanged = updateToolbarLabels;
     // Floating video: drag the corner to resize, drag elsewhere to move.
     SrtShell.makeFloating('floatVideo', 'floatVideoHandle');
+    // Lock the preview frame to the file's own shape as soon as the browser
+    // knows it, so a 9:16 clip gets a tall window instead of black bars inside a
+    // landscape box. `loadedmetadata` fires again for every new file, and the
+    // portrait class it sets is what lifts the caption clear of player chrome.
+    $('video').addEventListener('loadedmetadata', () => {
+        const v = $('video');
+        if (v.videoWidth > 0 && v.videoHeight > 0) {
+            SrtShell.lockAspect('floatVideo', v.videoWidth / v.videoHeight);
+        }
+    });
 
     SrtShell.renderLegend('legendBody', [
         { title: 'Navigate', keys: [
