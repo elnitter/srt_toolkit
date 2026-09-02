@@ -66,15 +66,14 @@
     font-size: 0.78rem; color: var(--text-muted);
     transition: transform .18s ease, opacity .18s ease;
 }
-.me-legend-head {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 10px 14px; border-bottom: 1px solid var(--border);
-}
+/* The sheet has no title bar — it holds options as well as shortcuts, so a
+   "Shortcuts" header named the wrong thing. Close floats in the corner instead. */
 .me-legend-title {
     font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em;
     text-transform: uppercase; color: var(--text-dim);
 }
 .me-legend-close {
+    position: absolute; top: 6px; right: 8px; z-index: 2;
     background: none; border: none; cursor: pointer; font-size: 0.9rem;
     color: var(--text-muted); line-height: 1; padding: 2px 4px;
 }
@@ -98,18 +97,6 @@
 .me-opt-row input[type="checkbox"] {
     width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--primary);
 }
-/* Slider option (subtitle length): label + value on one line, track below. */
-.me-opt-stack { flex-direction: column; align-items: stretch; gap: 6px; }
-.me-opt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.me-opt-val { font-size: 0.72rem; font-weight: 700; color: var(--primary); text-align: right; }
-.me-opt-row input[type="range"] {
-    width: 100%; margin: 0; cursor: pointer; accent-color: var(--primary);
-}
-.me-opt-scale {
-    display: flex; justify-content: space-between;
-    font-size: 0.64rem; color: var(--text-muted);
-}
-.me-opt-hint { font-size: 0.66rem; color: var(--text-muted); font-style: italic; }
 /* Font size of the main two-line subtitle display (the editor lines + its
    in-place edit box). "Default" is the size at which the reference line exactly
    fills the screen; the rest scale it down. The screen width is re-measured for
@@ -512,6 +499,25 @@
     align-items: baseline; font-size: 0.82rem;
 }
 .me-fr-item:last-child { border-bottom: none; }
+
+/* ── Subtitle-length picker (reuses the frame-rate dialog shell) ─────────── */
+/* Wider than the frame-rate list: each row carries a plain-language note, and
+   the footer states what picking a row will do before you pick it. */
+.me-den-box { width: 460px; max-width: calc(100vw - 40px); }
+.me-den-item { flex-direction: column; align-items: flex-start; gap: 3px; }
+.me-den-name { font-weight: 700; }
+.me-den-note { font-size: 0.74rem; color: var(--text-muted); }
+.me-fr-item.me-active .me-den-note { color: var(--primary); }
+.me-den-foot { border-top: 1px solid var(--border); }
+.me-den-msg {
+    padding: 13px 16px; font-size: 0.78rem; line-height: 1.5; color: var(--text-muted);
+}
+/* Rebuilding is destructive — say so in the dialog, not in a second one. */
+.me-den-msg.me-den-warn {
+    background: var(--warning-bg); color: var(--warning-text);
+}
+/* Current stop on the toolbar button. */
+.me-btn-val { font-weight: 700; }
 
 /* ── Destructive-action confirm dialog (reuses the picker overlay) ───────── */
 .me-confirm-box { width: 440px; max-width: calc(100vw - 40px); }

@@ -660,45 +660,55 @@ async function testDensity() {
         assert.ok(/Hei der/.test(Ed.subText(Ed.subs()[0])) && /Og her/.test(Ed.subText(Ed.subs()[0])),
             'stop 4 merges two short adjacent segments into one subtitle');
 
-        // Back to the default, then drive the UI.
+        // Back to the default, then drive the UI. The length is a toolbar ACTION
+        // opening a picker — choosing a row is the commit, so the destructive
+        // warning has to be visible in the picker itself.
         Ed.setDensity(3);
         const n0 = Ed.loadJSON(json, 'density');
-        const slider = doc.getElementById('meDensity');
+        const btn = doc.getElementById('densityBtn');
         const overlay = doc.getElementById('denOverlay');
-        assert.ok(slider && overlay, 'density slider + confirm dialog present');
-        assert.strictEqual(slider.value, '3', 'slider starts at the saved stop');
-        assert.strictEqual(doc.getElementById('meDensityLabel').textContent, Ed.densityLabel(),
-            'slider shows the current stop name');
+        const rows = () => Array.from(doc.getElementById('denList').children);
+        assert.ok(btn && overlay, 'subtitle-length button + picker present');
+        assert.strictEqual(doc.getElementById('densityBtnVal').textContent, Ed.densityLabel(),
+            'the toolbar button names the current stop');
 
-        // Changing the slider with a JSON loaded warns first and changes nothing.
-        slider.value = '1';
-        slider.dispatchEvent(new window.Event('change', { bubbles: true }));
-        assert.ok(!overlay.classList.contains('hidden'), 'changing the length warns before rebuilding');
-        assert.ok(/lost/i.test(doc.getElementById('denMsg').textContent), 'the warning says the manual changes are lost');
-        assert.strictEqual(Ed.count(), n0, 'nothing rebuilt while the warning is open');
-        assert.strictEqual(Ed.density(), 3, 'density unchanged while the warning is open');
+        btn.click();
+        assert.ok(!overlay.classList.contains('hidden'), 'the button opens the picker');
+        assert.strictEqual(rows().length, Ed.densityLevels().length, 'one row per stop');
+        assert.ok(rows()[2].classList.contains('me-active'), 'the current stop is marked');
+        assert.ok(/lost/i.test(doc.getElementById('denMsg').textContent),
+            'the picker warns that the manual changes are lost');
+        assert.strictEqual(Ed.count(), n0, 'nothing rebuilt while the picker is open');
+        assert.strictEqual(Ed.density(), 3, 'density unchanged while the picker is open');
 
-        // Cancel puts the slider back.
+        // Cancel touches nothing.
         doc.getElementById('denCancel').click();
-        assert.ok(overlay.classList.contains('hidden'), 'cancel closes the warning');
-        assert.strictEqual(slider.value, '3', 'cancel restores the slider');
+        assert.ok(overlay.classList.contains('hidden'), 'cancel closes the picker');
+        assert.strictEqual(Ed.density(), 3, 'cancel leaves the stop alone');
         assert.strictEqual(Ed.count(), n0, 'cancel leaves the subtitles alone');
 
-        // Confirming rebuilds at the new stop and persists the choice.
-        slider.value = '1';
-        slider.dispatchEvent(new window.Event('change', { bubbles: true }));
-        doc.getElementById('denConfirm').click();
-        assert.strictEqual(Ed.density(), 1, 'confirm applies the new stop');
-        assert.ok(Ed.count() > n0, `confirm rebuilt into more subtitles (${Ed.count()} vs ${n0})`);
+        // Picking a row rebuilds at that stop and persists the choice.
+        btn.click();
+        rows()[0].click();
+        assert.ok(overlay.classList.contains('hidden'), 'picking closes the picker');
+        assert.strictEqual(Ed.density(), 1, 'the pick applies');
+        assert.ok(Ed.count() > n0, `the pick rebuilt into more subtitles (${Ed.count()} vs ${n0})`);
         assert.strictEqual(window.localStorage.getItem('srt-manual-editor-density'), '1', 'stop persisted');
+        assert.strictEqual(doc.getElementById('densityBtnVal').textContent, Ed.densityLabel(),
+            'the button follows the new stop');
 
-        // With an SRT loaded there is nothing to re-chunk: the stop is just saved.
+        // With an SRT loaded there is nothing to re-chunk: the pick is just saved
+        // for the next import, and the picker says so instead of warning.
         Ed.loadSRT('1\n00:00:01,000 --> 00:00:03,000\nHei der\n', 'srt');
         assert.ok(!Ed.canRebuildJSON(), 'an SRT load clears the re-chunkable JSON');
-        slider.value = '2';
-        slider.dispatchEvent(new window.Event('change', { bubbles: true }));
-        assert.ok(overlay.classList.contains('hidden'), 'no warning when there is no JSON to rebuild');
+        btn.click();
+        assert.ok(!/lost/i.test(doc.getElementById('denMsg').textContent),
+            'no destructive warning when there is nothing to rebuild');
+        assert.ok(/next JSON import/i.test(doc.getElementById('denMsg').textContent),
+            'the picker says the stop applies to the next import');
+        rows()[1].click();
         assert.strictEqual(Ed.density(), 2, 'stop saved for the next import');
+        assert.strictEqual(Ed.count(), 1, 'the SRT was left alone');
     });
 }
 

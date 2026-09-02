@@ -62,12 +62,14 @@
     const LONGEST_SAMPLE =
         'Vold og seksuelle overgrep mot barn skjer oftere og nærmere ' +
         'enn vi tror. Lang lang lang tekst. Lang tekst. Siste siste. Enda mer.';
+    // `label` is the short name the UI shows on its own (toolbar button, toast);
+    // `note` is the one-line explanation beside it in the picker.
     const DENSITY_LEVELS = [
-        { label: 'Shortest — most subtitles',   budgetPx: 700,  mergeGapS: 0,   mergeSpanPx: 0 },
-        { label: 'Short',                       budgetPx: 1250, mergeGapS: 0,   mergeSpanPx: 0 },
-        { label: 'Full lines (default)',        budgetPx: 1800, mergeGapS: 0,   mergeSpanPx: 0 },
-        { label: 'Long — packs short segments', budgetPx: 1800, mergeGapS: 1.0, mergeSpanPx: 1800 },
-        { label: 'Longest — fewest subtitles',  budgetPx: 0,    mergeGapS: 2.0, mergeSpanFactor: 6 },
+        { label: 'Shortest', note: 'many short subtitles, about one line each', budgetPx: 700,  mergeGapS: 0,   mergeSpanPx: 0 },
+        { label: 'Short',    note: 'roughly a line and a half',                 budgetPx: 1250, mergeGapS: 0,   mergeSpanPx: 0 },
+        { label: 'Standard', note: 'two full lines — the default',              budgetPx: 1800, mergeGapS: 0,   mergeSpanPx: 0 },
+        { label: 'Long',     note: 'packs short transcript segments together',  budgetPx: 1800, mergeGapS: 1.0, mergeSpanPx: 1800 },
+        { label: 'Longest',  note: 'fills the subtitle frame edge to edge',     budgetPx: 0,    mergeGapS: 2.0, mergeSpanFactor: 6 },
     ];
 
     // Resolve a stop into concrete numbers. The sample is measured at CALL time,
@@ -82,6 +84,7 @@
                        Math.round(getTextWidth(LONGEST_SAMPLE, SrtEngine.SPLIT_FONT)));
         return {
             label: lvl.label,
+            note: lvl.note,
             budgetPx,
             mergeGapS: lvl.mergeGapS,
             mergeSpanPx: lvl.mergeSpanPx > 0 ? lvl.mergeSpanPx : (lvl.mergeSpanFactor || 0) * budgetPx,
@@ -477,7 +480,7 @@
     }
 
     // ── Density accessors ────────────────────────────────────────────────────
-    editor.densityLevels = () => DENSITY_LEVELS.map((d, i) => ({ level: i + 1, label: d.label }));
+    editor.densityLevels = () => DENSITY_LEVELS.map((d, i) => ({ level: i + 1, label: d.label, note: d.note }));
     editor.density = () => state.density;
     editor.densityLabel = (n) => (DENSITY_LEVELS[(n || state.density) - 1] || {}).label || '';
     // Resolved numbers for a stop (budget / merge rules / line budget).

@@ -30,6 +30,9 @@
             <input type="file" id="videoInput" accept="video/*" class="hidden">
             <span class="me-file-name" id="videoName"></span>
             <span class="me-count" id="count"></span>
+            <!-- Subtitle length: an ACTION, not a setting — it re-chunks every
+                 subtitle from the imported JSON. Opens the picker below. -->
+            <button class="me-btn" id="densityBtn" title="Rebuild every subtitle from the imported JSON at a different length">⇋ Subtitle length: <span class="me-btn-val" id="densityBtnVal"></span></button>
             <button class="me-btn me-primary me-dl" id="downloadBtn">↓ Download SRT</button>
             <button class="me-btn" id="exportProjectBtn" title="Save everything — subtitles, word timings, line breaks and options — as a project file that reloads exactly as it is now">↓ Export project</button>
             <span class="me-saved" id="savedAt" title="Every edit is saved to this browser straight away. “Load last session” on the next visit restores this."></span>
@@ -104,24 +107,27 @@
         </div>
     </div>
 
-    <!-- Subtitle-length confirmation: re-chunking throws away every manual edit -->
+    <!-- Subtitle-length picker. Choosing a stop IS the commit — with a JSON
+         loaded it re-chunks immediately and throws away every manual edit, which
+         is why the warning sits in the dialog rather than in a second modal. -->
     <div class="me-fr-overlay hidden" id="denOverlay">
-        <div class="me-fr-box me-confirm-box">
-            <div class="me-fr-title me-confirm-title">⚠ Rebuild all subtitles from the JSON?</div>
-            <div class="me-confirm-body" id="denMsg"></div>
-            <div class="me-confirm-actions">
-                <button class="me-btn" id="denCancel">Cancel</button>
-                <button class="me-btn me-danger" id="denConfirm">Rebuild subtitles</button>
+        <div class="me-fr-box me-den-box">
+            <div class="me-fr-title">Subtitle length</div>
+            <div class="me-fr-list" id="denList"></div>
+            <div class="me-den-foot">
+                <div class="me-den-msg" id="denMsg"></div>
+                <div class="me-confirm-actions">
+                    <button class="me-btn" id="denCancel">Cancel</button>
+                </div>
             </div>
         </div>
     </div>
 
     <!-- Quicksheet: collapsible sidebar, to the right of the editor -->
     <aside class="me-legend" id="legend">
-        <div class="me-legend-head">
-            <span class="me-legend-title">Shortcuts</span>
-            <button class="me-legend-close" id="legendClose" title="Hide shortcuts">✕</button>
-        </div>
+        <!-- No panel title: the sheet holds options as well as shortcuts, so a
+             "Shortcuts" header labelled the wrong thing. Close sits in the corner. -->
+        <button class="me-legend-close" id="legendClose" title="Hide this panel">✕</button>
         <div class="me-options">
             <div class="me-legend-title">Options</div>
             <label class="me-opt-row">
@@ -133,18 +139,6 @@
                     <option value="smallest">Smallest</option>
                 </select>
             </label>
-            <!-- Subtitle length: 5 stops, JSON import only. Right = fewer,
-                 longer subtitles; left = more, shorter ones. -->
-            <div class="me-opt-row me-opt-stack">
-                <span class="me-opt-head">
-                    <span>Subtitle length</span>
-                    <span class="me-opt-val" id="meDensityLabel"></span>
-                </span>
-                <input type="range" id="meDensity" min="1" max="5" step="1" value="4"
-                       aria-label="Subtitle length when importing JSON">
-                <span class="me-opt-scale"><span>more, shorter</span><span>fewer, longer</span></span>
-                <span class="me-opt-hint">Applies to JSON import only.</span>
-            </div>
             <!-- Continuation dashes across a mid-sentence cue boundary -->
             <label class="me-opt-row">
                 <span>Continuation dashes (–)</span>

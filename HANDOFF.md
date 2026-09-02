@@ -11,6 +11,28 @@ model is not what the user wants. Do not build on it until that is settled.
 
 ## Recent changes (this round)
 
+1. **The quicksheet lost its "Shortcuts" title bar.** The sheet holds the
+   Options section as well as the key list, so a header naming only one of them
+   labelled the wrong thing. `.me-legend-head` is gone; `#legendClose` (`✕`) is
+   now absolutely positioned in the panel's top-right corner and still
+   collapses the sheet.
+2. **Subtitle length became an action, not an option.** It was a 5-stop slider
+   parked in the quicksheet Options, which read as a preference — but it only
+   ever takes effect at import time, so touching it with a JSON loaded means
+   re-chunking from scratch and discarding every manual edit. It is now a
+   **toolbar button** (`#densityBtn`, `⇋ Subtitle length: <stop>`) opening a
+   **picker** (`#denOverlay` → `#denList`), built on the same dialog shell as the
+   frame-rate picker (`F`). **Choosing a row is the commit** — there is no second
+   confirm dialog; the warning ("rebuilds all N subtitles, manual changes and
+   undo history lost") sits in the picker's footer, stated before the pick rather
+   than after it. With no re-chunkable transcript in memory the footer instead
+   reads "applies to the next JSON import" and the pick is simply saved.
+   Also on `L` and in the command palette. The stop names got shorter
+   (`Shortest / Short / Standard / Long / Longest`) so they fit the button, with
+   the old wording moved to a per-stop `note` shown in the picker.
+
+## Earlier rounds
+
 1. **Subtitle-length slider (JSON import only)** — 5 stops in the quicksheet
    Options section deciding how much text goes into one subtitle when a
    transcript JSON is chunked. See the feature note below. Changing it while a
@@ -200,14 +222,17 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 - **Quicksheet sidebar**: collapsible shortcut panel floats to the right of the
   editor column (`left: calc(50% + 622px)`), shown only on wide screens (≥1300px);
   collapsed via `✕` or the `⌨ Shortcuts` tab. Collapse state persists. The sheet's
-  top edge is kept level with the main subtitle display top. An **Options** section
-  at the top holds a font-size `<select>` that scales only the main two-line subtitle
-  display (`.me-editor .me-line` + the in-place edit box), the 5-stop
-  **subtitle length** slider for JSON import, and the **continuation dashes**
-  checkbox (both below). All three choices persist.
+  top edge is kept level with the main subtitle display top. It has **no title
+  bar** — it carries options as well as shortcuts, so a "Shortcuts" header named
+  the wrong thing; `✕` floats in the top-right corner instead. An **Options**
+  section at the top holds a font-size `<select>` that scales only the main
+  two-line subtitle display (`.me-editor .me-line` + the in-place edit box) and
+  the **continuation dashes** checkbox. Both choices persist.
   (The sizes the `<select>` scales are the flagged ones — see backlog.)
   Note the whole quicksheet — and therefore both options — is hidden below
-  1300px, same as before.
+  1300px, same as before. **Subtitle length is deliberately NOT here** — it is a
+  destructive action, so it lives on the toolbar (see below) where it is visible
+  at every width.
 - **Load SRT/JSON** (one combined picker — one button, one input) + **Load video** + drag-and-drop. The
   single subtitle picker takes `.srt` and `.json`, routed by extension (a `.txt`
   holding JSON is detected by its first character). A WhisperX /
@@ -242,14 +267,29 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   off-grid spans would be snapped if reloaded that way rather than re-imported.
   In practice nothing moves, since `loadProject` restores the frame rate the
   spans were saved under.
-- **Subtitle length (JSON import only)**: a 5-stop slider in the quicksheet's
-  Options section. Left = more, shorter subtitles; right = fewer, longer ones.
+- **Subtitle length (JSON import only)**: a **toolbar button** naming the current
+  stop (`#densityBtn` / `#densityBtnVal`), also on `L` and in the palette. It
+  opens a **picker** (`#denOverlay`, list `#denList`, footer `#denMsg`) reusing
+  the frame-rate dialog's shell. Five stops, `Shortest → Longest`, each row
+  showing the stop name plus its `note`; the current one is `.me-active`.
+  **This is an action, not a setting** — the stop only ever applies at import
+  time, so picking one *is* the commit: with a re-chunkable transcript in memory
+  it calls `setDensity` + `rebuildFromJSON` straight away, discarding every
+  manual change and the undo history. That consequence is spelled out in the
+  picker footer (`.me-den-warn`) **before** the pick, which is why there is no
+  longer a second confirm dialog. With nothing to rebuild — an SRT is loaded, or
+  the session came back from localStorage, which keeps the subtitles but not the
+  source JSON — the footer instead says the stop applies to the next JSON
+  import, and the pick is only saved (`canRebuildNow()` in `app.js` decides
+  which of the two it is, and is read *before* `setDensity` so the branch can't
+  flip mid-pick).
+
   Each stop is a *total visual width budget* for one subtitle
   (`DENSITY_LEVELS` in `editor-core.js`, resolved by `levelAt`):
   700 / 1250 / 1800 / 1800 / ~2940 px.
-  **Stop 3 is the default and reproduces exactly what the importer did before
-  the option existed.** 1800px is two lines of the engine's 900px `MAX_LINE_PX`
-  — the standard two-line subtitle.
+  **Stop 3 (`Standard`) is the default and reproduces exactly what the importer
+  did before the option existed.** 1800px is two lines of the engine's 900px
+  `MAX_LINE_PX` — the standard two-line subtitle.
 
   Stops 4 and 5 go past it in two different ways:
   - **Packing across transcript segments.** The builder never chunks across a
@@ -290,12 +330,6 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   constraint. On the test fixture the five stops give 12 → 7 → 7 → 6 → 5 (with
   the stub font, so stop 5 there is only the packing difference).
   The stop is applied at import and persists (`srt-manual-editor-density`).
-  Changing it **while a JSON is loaded** re-chunks the transcript from scratch,
-  so a confirm dialog warns that every manual change (splits, merges, moved
-  words, edited text, timing) and the undo history are lost. With no
-  re-chunkable JSON in memory — an SRT is loaded, or the session was restored
-  from localStorage, which keeps the subtitles but not the source JSON — the
-  stop is simply saved for the next import and no warning is shown.
 - **Continuation dashes on/off**: a checkbox in the same Options section
   (`srt-manual-editor-dashes`, on by default) gating every place a `–` is added
   — the engine pipeline on load (`processSRTText`'s new `dashes` option),
@@ -391,7 +425,9 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `renderList` (incl. empty state), and the display sizing
   (`applyFontSize`/`measureRefWidth`, see `.me-screen` above).
 - `srt-manual-editor/editor.css` — styles incl. `.me-float-video`,
-  `.me-word`, `.me-edit-box`, `.me-editor`, `.me-screen`, `.me-neighbour`.
+  `.me-word`, `.me-edit-box`, `.me-editor`, `.me-screen`, `.me-neighbour`,
+  and `.me-den-*` (the subtitle-length picker, built on the `.me-fr-*` dialog
+  shell).
   `--me-screen-w` is set on `.me-editor` (not `.me-screen`) so the neighbour
   previews inherit it and line up with the frame.
   `.me-screen` is the subtitle frame around the two lines: **white background,
@@ -435,6 +471,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 | `Ø` | Move first word of next → current subtitle |
 | `Æ` | Move last word of current → next subtitle |
 | `F` | Frame-rate picker (sets the 1-frame step) |
+| `L` | Subtitle-length picker (rebuilds every subtitle from the JSON) |
 | `D` / `Delete` | Remove subtitle |
 
 ## Testing
@@ -454,11 +491,13 @@ after a frame-rate change. Another pass asserts the two-line split keeps both
 lines within `MAX_LINE_PX`
 and similar in length, while still preferring a grammatical break when it costs
 little balance. A density pass asserts the subtitle count never rises as the
-length slider moves right, that the two ends differ in both count and longest
-subtitle, that only stop 5 merges two short adjacent segments, and that the UI
-warns before re-chunking (cancel restores the slider and touches nothing;
-confirm rebuilds and persists), while an SRT load leaves nothing to re-chunk so
-no warning appears. It also asserts the top stop is never narrower than the
+stop moves toward "longer", that the two ends differ in both count and longest
+subtitle, that only stop 5 merges two short adjacent segments, and that the
+toolbar button + picker behave (the button names the current stop and follows a
+change; opening the picker marks the current row, warns that the manual changes
+are lost, and rebuilds nothing; cancel touches nothing; clicking a row rebuilds
+and persists), while an SRT load leaves nothing to re-chunk so the footer says
+"next JSON import" instead of warning and the pick changes no subtitles. It also asserts the top stop is never narrower than the
 default and that it widens the line budget to half its subtitle budget, and the
 line-balance pass asserts a caller-supplied `maxLinePx` really replaces
 `MAX_LINE_PX` in both directions. Three passes cover the click-to-move model: the
@@ -519,11 +558,11 @@ intermittently fail).
       (search `NEEDS REVIEW`).
 - [ ] **Confirm layout & interaction feel** in a real browser (list + big
       editor; floating video top-left may overlap on small screens — consider a
-      dock/close toggle). Browser-test the quicksheet float/collapse, the
-      drag-resize + move + play of the floating video, and the resume banner.
-      Also the new subtitle-length slider (drag feel, warning dialog), the
-      continuation-dash checkbox, and the white/black subtitle frame against the
-      white editor card.
+      dock/close toggle). Browser-test the quicksheet float/collapse (now with
+      no title bar — the `✕` sits in the corner), the drag-resize + move + play
+      of the floating video, and the resume banner. Also the subtitle-length
+      toolbar button + picker, the continuation-dash checkbox, and the
+      white/black subtitle frame against the white editor card.
 - [ ] **Drag-edit timing on the waveform**: frame-step keys + markers exist;
       adding draggable markers on the waveform strip would be a natural next
       step for re-timing.

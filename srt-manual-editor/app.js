@@ -314,6 +314,7 @@
         { label: 'Set end to current video time', keys: ['O'], fn: () => SrtEditor.setBoundaryToCurrent('end') },
         { label: 'Toggle JSON retiming (splits + word moves)', keys: ['T'], fn: () => SrtEditor.toggleRetiming() },
         { label: 'Frame rate…', keys: ['F'], fn: () => openFrameRate() },
+        { label: 'Subtitle length… (rebuilds every subtitle from the JSON)', keys: ['L'], fn: () => openDensity() },
         { label: 'Go to first subtitle', fn: () => SrtEditor.setActive(0) },
         { label: 'Go to last subtitle', fn: () => SrtEditor.setActive(SrtEditor.count() - 1) },
         { label: 'Edit subtitle text', keys: ['E'], fn: () => SrtEditor.enterEdit() },
@@ -535,72 +536,76 @@
     }
     window.addEventListener('resize', applyFontSize);
 
-    // ── Options: subtitle length on JSON import (5-stop slider) ───────────
-    // The stop decides how much text the chunker puts in one subtitle. It takes
-    // effect at import time, so changing it while a JSON is loaded means
-    // re-chunking the transcript from scratch — which throws away every manual
-    // edit. That case goes through a confirmation dialog; with no JSON in play
-    // the new stop is just saved for the next import.
-    const densityEl = $('meDensity');
-    const densityLabelEl = $('meDensityLabel');
-    let pendingDensity = null;
+    // ── Subtitle length: an action, not an option ─────────────────────────
+    // The stop decides how much text the chunker puts in one subtitle, and it
+    // only ever takes effect at import time — so "changing it" with a JSON
+    // loaded means re-chunking the transcript from scratch and throwing away
+    // every manual edit. It is therefore a toolbar ACTION opening a picker
+    // (like the frame-rate dialog), not a setting parked in the quicksheet:
+    // picking a row IS the commit, and the warning lives in the same dialog
+    // rather than behind a second one.
+    //
+    // With no re-chunkable JSON in memory — an SRT is loaded, or the session was
+    // restored from localStorage, which keeps the subtitles but not the source —
+    // nothing can be rebuilt, so the dialog says so and the pick is simply saved
+    // for the next import.
+    const densityBtn = $('densityBtn');
+    const densityBtnVal = $('densityBtnVal');
 
-    function showDensityLabel(level) {
-        if (densityLabelEl) densityLabelEl.textContent = SrtEditor.densityLabel(level);
+    // Can the picked stop actually rebuild something right now?
+    function canRebuildNow() {
+        return SrtEditor.source() === 'json' && SrtEditor.count() > 0 && SrtEditor.canRebuildJSON();
     }
     function syncDensityUI() {
-        if (!densityEl) return;
-        densityEl.value = String(SrtEditor.density());
-        showDensityLabel(SrtEditor.density());
+        if (densityBtnVal) densityBtnVal.textContent = SrtEditor.densityLabel();
     }
 
-    function openDensityConfirm(level) {
-        pendingDensity = level;
-        $('denMsg').innerHTML =
-            `Changing the subtitle length rebuilds every subtitle from the imported JSON at ` +
-            `<strong>${SrtShell.escapeHtml(SrtEditor.densityLabel(level))}</strong>.<br><br>` +
-            `<strong>All your manual changes will be lost</strong> — splits, merges, moved words, edited text ` +
-            `and timing adjustments across the current ${SrtEditor.count()} subtitles, plus the undo history. ` +
-            `This cannot be undone.`;
-        $('denOverlay').classList.remove('hidden');
+    function renderDensityList() {
+        const list = $('denList');
+        if (!list) return;
+        const cur = SrtEditor.density();
+        list.innerHTML = '';
+        SrtEditor.densityLevels().forEach(d => {
+            const row = document.createElement('div');
+            row.className = 'me-fr-item me-den-item' + (d.level === cur ? ' me-active' : '');
+            row.dataset.level = String(d.level);
+            row.innerHTML =
+                `<span class="me-den-name">${SrtShell.escapeHtml(d.label)}</span>` +
+                `<span class="me-den-note">${SrtShell.escapeHtml(d.note || '')}</span>`;
+            row.onclick = () => pickDensity(d.level);
+            list.appendChild(row);
+        });
+        // The consequence of a pick, stated before it is made.
+        $('denMsg').innerHTML = canRebuildNow()
+            ? `<strong>⚠ Picking a length rebuilds all ${SrtEditor.count()} subtitles from the JSON.</strong> ` +
+              `Splits, merges, moved words, edited text and timing adjustments are lost, along with the ` +
+              `undo history. This cannot be undone.`
+            : `No transcript to rebuild from${SrtEditor.count() ? '' : ' yet'} — the length you pick applies to the next JSON import.`;
+        $('denMsg').classList.toggle('me-den-warn', canRebuildNow());
     }
-    function closeDensityConfirm(apply) {
-        $('denOverlay').classList.add('hidden');
-        if (apply && pendingDensity) {
-            SrtEditor.setDensity(pendingDensity);
+    function openDensity() { $('denOverlay').classList.remove('hidden'); renderDensityList(); }
+    function closeDensity() { $('denOverlay').classList.add('hidden'); }
+
+    function pickDensity(level) {
+        closeDensity();
+        if (level === SrtEditor.density() && !canRebuildNow()) return;
+        const rebuild = canRebuildNow();
+        SrtEditor.setDensity(level);
+        syncDensityUI();
+        if (rebuild) {
             const n = SrtEditor.rebuildFromJSON();
             SrtShell.toast(`Rebuilt ${n} subtitles — ${SrtEditor.densityLabel()}`);
+        } else {
+            SrtShell.toast(`${SrtEditor.densityLabel()} — applies to the next JSON import`);
         }
-        pendingDensity = null;
-        syncDensityUI();   // cancel puts the slider back where it was
     }
 
-    function commitDensity() {
-        if (!densityEl) return;
-        const want = parseInt(densityEl.value, 10);
-        if (!want || want === SrtEditor.density()) { syncDensityUI(); return; }
-        // Only a JSON still held in memory can be re-chunked; a restored session
-        // has the subtitles but not their source.
-        if (SrtEditor.source() === 'json' && SrtEditor.count() > 0 && SrtEditor.canRebuildJSON()) {
-            openDensityConfirm(want);
-            return;
-        }
-        SrtEditor.setDensity(want);
-        showDensityLabel(want);
-        SrtShell.toast(SrtEditor.source() === 'json'
-            ? `${SrtEditor.densityLabel()} — re-import the JSON to apply it`
-            : `${SrtEditor.densityLabel()} — applies to the next JSON import`);
-    }
-
-    if (densityEl) {
+    if (densityBtn) {
         syncDensityUI();
-        // Live label while dragging; nothing is applied until the drag ends.
-        densityEl.addEventListener('input', () => showDensityLabel(parseInt(densityEl.value, 10)));
-        densityEl.addEventListener('change', commitDensity);
-        $('denCancel').addEventListener('click', () => closeDensityConfirm(false));
-        $('denConfirm').addEventListener('click', () => closeDensityConfirm(true));
+        densityBtn.addEventListener('click', openDensity);
+        $('denCancel').addEventListener('click', closeDensity);
         $('denOverlay').addEventListener('click', e => {
-            if (e.target.id === 'denOverlay') closeDensityConfirm(false);
+            if (e.target.id === 'denOverlay') closeDensity();
         });
     }
 
@@ -656,6 +661,7 @@
         'C': () => SrtEditor.frameStep('end', -1, 10),
         'V': () => SrtEditor.frameStep('end', 1, 10),
         'f': () => openFrameRate(),
+        'l': () => openDensity(),
         ']': () => SrtEditor.nudge('end', -100),
         '[': () => SrtEditor.nudge('start', -100),
         '}': () => SrtEditor.nudge('end', 100),
@@ -675,7 +681,7 @@
         if ((e.metaKey || e.ctrlKey) && e.key === 'y') { e.preventDefault(); SrtEditor.redo(); }
         // Close overlays
         if (e.key === 'Escape') {
-            if (!$('denOverlay').classList.contains('hidden')) { closeDensityConfirm(false); e.preventDefault(); return; }
+            if (!$('denOverlay').classList.contains('hidden')) { closeDensity(); e.preventDefault(); return; }
             if (!$('frOverlay').classList.contains('hidden')) { closeFrameRate(); e.preventDefault(); return; }
             if (!$('palOverlay').classList.contains('hidden')) { closePalette(); e.preventDefault(); return; }
         }
