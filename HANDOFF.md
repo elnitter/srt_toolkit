@@ -54,6 +54,16 @@ model is not what the user wants. Do not build on it until that is settled.
    — unreliable word timings and words with no `end` — which used to leave the
    subtitle sitting over seconds of silence. Applies to the standalone builder
    too, since it is the same code path.
+6. **`whisper-srt-builder/` moved to `lib/whisper-srt-builder/`.** Every other
+   top-level folder here is a page you can open and a card on the home page;
+   that one is a library plus a CLI, so sitting in the same namespace made it
+   read as a tool nobody could find the entry point for. `lib/` is now where
+   non-page packages go — see `lib/README.md` for why they don't belong in
+   `shared/` (which is specifically browser globals, none of it runnable).
+   Nothing about the code changed. What moved with it: the two `<script src>`
+   paths in `srt-manual-editor/index.html`, `cli.js`'s `JSROOT` (now two levels
+   up, not one), and **`whisper_transcriber/app.py`**, which invokes the CLI by
+   absolute path and is in a separate repo — see the note at the end.
 
 ## Earlier rounds
 
@@ -442,7 +452,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   must still be split by the balance + grammar ranking rather than the
   "nothing fits" fallback. `MAX_LINE_PX` itself is unchanged, so every caller
   that doesn't pass the option behaves exactly as before.
-- `whisper-srt-builder/builder-core.js` — `buildSubtitleSRT` (grammatical
+- `lib/whisper-srt-builder/builder-core.js` — `buildSubtitleSRT` (grammatical
   word-timed chunking). Now derives a word's `end = start + duration` when the
   JSON omits `end`, and returns `chunks` (word-timed, pre-wrap units) alongside
   the final SRT — the editor uses `chunks` to load word-timed subtitles.
@@ -471,7 +481,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   the browser and share one global scope — top-level names must stay distinct
   between them, or the page dies with a redeclaration error and JSON loading
   silently stops working.
-  `whisper-srt-builder/browser.js` shims `global`/`module` so the CommonJS
+  `lib/whisper-srt-builder/browser.js` shims `global`/`module` so the CommonJS
   builder loads via `<script>`.
 - `srt-manual-editor/editor-core.js` — model + ops (`moveBreak`, `setBreakAt`,
   `split` (+dashes), `mergeNext`, `mergePrevious`, `moveWordToPrevious`,
@@ -707,10 +717,17 @@ intermittently fail).
 ## Notes
 
 - JSON loading requires `window.SubtitleBuilder` (from
-  `whisper-srt-builder/browser.js` + `builder-core.js`, loaded on the page
+  `lib/whisper-srt-builder/browser.js` + `builder-core.js`, loaded on the page
   after the shared engine). If a session was started before those scripts were
   added, a **hard refresh** is needed — the browser may serve cached old JS
   where `SubtitleBuilder` is missing and "Load JSON…" silently does nothing.
 - The subtitle builder (`builder-core.js`) is CommonJS; `browser.js` shims
   `global`/`module`. Keep the shim when editing — `global.SrtEngine` is what
   the builder reads its engine from.
+- **`lib/whisper-srt-builder/` has a consumer outside this repo.**
+  `whisper_transcriber` (`~/Documents/scripts/whisper_transcriber`, its own git
+  repo) shells out to `cli.js` by absolute path, built in `app.py` from its
+  `js_srt_prosessors_path` setting. **Moving or renaming this folder breaks that
+  app silently** — it only fails when a user hits "build subtitle SRT". If it
+  moves again, update `app.py`'s `os.path.join(jsroot, "lib",
+  "whisper-srt-builder", "cli.js")` in the same change.
