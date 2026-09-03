@@ -432,6 +432,66 @@
     SrtShell.onVideoNameChanged = updateToolbarLabels;
     // Floating video: drag the corner to resize, drag elsewhere to move.
     SrtShell.makeFloating('floatVideo', 'floatVideoHandle');
+
+    // ── Options: caption font size + alignment (display on top of the video) ──
+    // The floating video's caption is a preview of the burned-in subtitle, sized
+    // as a share of the frame HEIGHT (`--me-cap-fs`, read in `cqh` by
+    // editor.css) so it scales with the frame at any window size. Defaults
+    // follow the clip's own shape: centered at the 16:9 size the engine already
+    // renders at, left-aligned and larger on 9:16 so it clears a portrait
+    // player's chrome. Both fields are editable, so either can be overridden.
+    const CAP_FS_KEY = 'srt-manual-editor-cap-font-size';
+    const CAP_ALIGN_KEY = 'srt-manual-editor-cap-align';
+    const CAP_ORIENT_KEY = 'srt-manual-editor-cap-orient';
+    const CAP_DEFAULTS = {
+        landscape: { fs: 4.444, align: 'center' },
+        portrait: { fs: 6, align: 'left' },
+    };
+    const capFsEl = $('meCapFontSize');
+    const capAlignEl = $('meCapAlign');
+    // Which shape the current field values were set for — used so a resize or
+    // a reload of the SAME shape of clip doesn't clobber a manual tweak; only
+    // an actual change of orientation resets to that shape's default.
+    let capOrient = null;
+
+    function applyCaptionStyle() {
+        const floatVideo = $('floatVideo');
+        if (!floatVideo) return;
+        const fs = (capFsEl && parseFloat(capFsEl.value)) || CAP_DEFAULTS.landscape.fs;
+        const align = (capAlignEl && capAlignEl.value) || CAP_DEFAULTS.landscape.align;
+        floatVideo.style.setProperty('--me-cap-fs', fs + 'cqh');
+        floatVideo.style.setProperty('--me-cap-align', align);
+        try {
+            window.localStorage.setItem(CAP_FS_KEY, String(fs));
+            window.localStorage.setItem(CAP_ALIGN_KEY, align);
+        } catch (e) {}
+    }
+
+    function setCaptionOrientation(ratio) {
+        const orient = ratio < 1 ? 'portrait' : 'landscape';
+        if (orient === capOrient) return;
+        capOrient = orient;
+        const d = CAP_DEFAULTS[orient];
+        if (capFsEl) capFsEl.value = d.fs;
+        if (capAlignEl) capAlignEl.value = d.align;
+        try { window.localStorage.setItem(CAP_ORIENT_KEY, orient); } catch (e) {}
+        applyCaptionStyle();
+    }
+
+    try {
+        const savedFs = parseFloat(window.localStorage.getItem(CAP_FS_KEY));
+        if (capFsEl && !isNaN(savedFs)) capFsEl.value = savedFs;
+        const savedAlign = window.localStorage.getItem(CAP_ALIGN_KEY);
+        if (capAlignEl && ['left', 'center', 'right'].includes(savedAlign)) capAlignEl.value = savedAlign;
+        const savedOrient = window.localStorage.getItem(CAP_ORIENT_KEY);
+        if (savedOrient === 'landscape' || savedOrient === 'portrait') capOrient = savedOrient;
+    } catch (e) {}
+    if (capFsEl && !capFsEl.value) capFsEl.value = CAP_DEFAULTS.landscape.fs;
+    if (capAlignEl && !capAlignEl.value) capAlignEl.value = CAP_DEFAULTS.landscape.align;
+    if (capFsEl) capFsEl.addEventListener('input', applyCaptionStyle);
+    if (capAlignEl) capAlignEl.addEventListener('change', applyCaptionStyle);
+    applyCaptionStyle();
+
     // Lock the preview frame to the file's own shape as soon as the browser
     // knows it, so a 9:16 clip gets a tall window instead of black bars inside a
     // landscape box. `loadedmetadata` fires again for every new file, and the
@@ -439,7 +499,9 @@
     $('video').addEventListener('loadedmetadata', () => {
         const v = $('video');
         if (v.videoWidth > 0 && v.videoHeight > 0) {
-            SrtShell.lockAspect('floatVideo', v.videoWidth / v.videoHeight);
+            const ratio = v.videoWidth / v.videoHeight;
+            SrtShell.lockAspect('floatVideo', ratio);
+            setCaptionOrientation(ratio);
         }
     });
 
@@ -470,18 +532,16 @@
     SrtShell.bindLegendToggle('legendToggle', 'legendClose', 'legend');
 
     // ── Options: editor font size (main subtitle display only) ────────────
-    // The display is sized around a reference line: at the "Default" setting
-    // this exact string fills the screen edge to edge, so anything that fits on
-    // one line here is a legal subtitle line. The size is measured rather than
-    // hard-coded, because the word chips carry fixed padding that does not scale
-    // with the font — width is linear in font size but has a constant offset, so
-    // two probes are enough to solve for the size that fits exactly.
+    // The display is sized around a reference line: this exact string fills the
+    // screen edge to edge, so anything that fits on one line here is a legal
+    // subtitle line. The size is measured rather than hard-coded, because the
+    // word chips carry fixed padding that does not scale with the font — width
+    // is linear in font size but has a constant offset, so two probes are
+    // enough to solve for the size that fits exactly.
     const SCREEN_REF_LINE = 'Alle barn i Norge har gjennom Barnekonvensjonen rett på beskytte1';
     // The reference line is fitted to 95% of the available column width — at the
     // full width the frame read slightly too wide.
     const REF_WIDTH_FACTOR = 0.95;
-    const FS_KEY = 'srt-manual-editor-font-size';
-    const fontSel = $('meFontSize');
 
     // Width of the reference line rendered as real word chips at `fontPx`.
     function measureRefWidth(fontPx) {
@@ -520,10 +580,6 @@
     function applyFontSize() {
         const editor = document.querySelector('.me-editor');
         if (!editor) return;
-        const v = (fontSel && fontSel.value) || 'default';
-        editor.classList.toggle('me-fs-small', v === 'small');
-        editor.classList.toggle('me-fs-smaller', v === 'smaller');
-        editor.classList.toggle('me-fs-smallest', v === 'smallest');
 
         const avail = availableLineWidth();
         if (avail > 0) {
@@ -536,13 +592,7 @@
             // Clamp so a very wide monitor doesn't give a giant display and a
             // narrow one doesn't shrink to nothing. The frame is re-measured at
             // whatever size wins, so the reference line still fills it exactly.
-            // NEEDS REVIEW: the resulting font size is tied to the column width,
-            // so "Default" is not a fixed point size and shifts with the window.
-            // Flagged by the user as not making sense — left as-is for now, see
-            // the backlog item in HANDOFF.md before changing it.
             fontPx = Math.min(46, Math.max(15, fontPx));
-            const scale = parseFloat(getComputedStyle(editor).getPropertyValue('--me-fs-scale')) || 1;
-            fontPx = Math.max(9, fontPx * scale);
             editor.style.setProperty('--me-font-px', fontPx.toFixed(2) + 'px');
             // Re-measure at the chosen size so the frame hugs the reference line
             // exactly — it stays the maximum width at every setting. Set on the
@@ -550,16 +600,8 @@
             // line up with the frame.
             editor.style.setProperty('--me-screen-w', Math.ceil(measureRefWidth(fontPx)) + 'px');
         }
-        try { window.localStorage.setItem(FS_KEY, v); } catch (e) {}
     }
 
-    if (fontSel) {
-        try {
-            const saved = window.localStorage.getItem(FS_KEY);
-            if (saved && ['small', 'smaller', 'smallest', 'default'].includes(saved)) fontSel.value = saved;
-        } catch (e) {}
-        fontSel.addEventListener('change', applyFontSize);
-    }
     applyFontSize();
     // Lato loads asynchronously — a size measured with the fallback font is
     // wrong, so re-fit once the real font is in.

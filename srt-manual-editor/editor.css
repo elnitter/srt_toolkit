@@ -79,7 +79,7 @@
 }
 .me-legend-close:hover { color: var(--primary); }
 .me-legend-body { padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-/* Options section (font size for the main subtitle display only) */
+/* Options section (caption font size + alignment for display on the video) */
 .me-options {
     padding: 10px 14px; border-bottom: 1px solid var(--border);
     display: flex; flex-direction: column; gap: 9px;
@@ -97,16 +97,13 @@
 .me-opt-row input[type="checkbox"] {
     width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--primary);
 }
-/* Font size of the main two-line subtitle display (the editor lines + its
-   in-place edit box). "Default" is the size at which the reference line exactly
-   fills the screen; the rest scale it down. The screen width is re-measured for
-   whichever size is active, so the reference line stays the maximum width at
-   every setting. Everything else — list, quicksheet, float caption — is
-   unaffected. */
-.me-editor { --me-fs-scale: 1; }
-.me-editor.me-fs-small    { --me-fs-scale: 0.82; }
-.me-editor.me-fs-smaller  { --me-fs-scale: 0.66; }
-.me-editor.me-fs-smallest { --me-fs-scale: 0.52; }
+.me-opt-num-wrap { display: flex; align-items: center; gap: 4px; }
+.me-opt-num {
+    width: 52px; font-family: 'Lato', sans-serif; font-size: 0.78rem;
+    background: var(--surface-2); color: var(--text);
+    border: 1px solid var(--border-strong); border-radius: 6px;
+    padding: 3px 6px;
+}
 /* Only show the quicksheet when there's room to the right of the main view. */
 @media (min-width: 1300px) { .me-legend { display: flex; } }
 /* Collapsed: slide it off to the left (over the editor) and dim it. */
@@ -311,16 +308,17 @@
 .me-float-video .me-resize-handle:hover { opacity: 1; }
 .me-float-video.me-dragging { box-shadow: 0 8px 30px rgba(0,0,0,.35); cursor: nwse-resize; }
 /* The caption is a PREVIEW of the burned-in subtitle, so it is sized as a share
-   of the frame height, not in page pixels: the engine's model is a 48px Lato
-   line on a 1080-high frame, i.e. 48/1080 = 4.444% of the height. At any window
-   size the subtitle therefore occupies the same proportion of the picture it
-   will occupy in the finished file. `4.444cqh` reads that off the container, so
-   no JS has to run on resize. */
+   of the frame height, not in page pixels — `--me-cap-fs` is a `cqh` value set
+   by JS from the "Caption font size" field, so it reads off the container and
+   no JS has to run again on resize. The 16:9 default (4.444cqh) comes from the
+   engine's model of a 48px Lato line on a 1080-high frame; the 9:16 default
+   (6cqh) and the alignment (`--me-cap-align`) are set per the video's own
+   aspect ratio, see app.js. */
 .me-float-video .me-float-caption {
     position: absolute; left: 2%; right: 2%; bottom: 5%;
-    color: #fff; text-align: center; font-weight: 700;
+    color: #fff; text-align: var(--me-cap-align, center); font-weight: 700;
     font-family: 'Lato', sans-serif; line-height: 1.15;
-    font-size: 4.444cqh;
+    font-size: var(--me-cap-fs, 4.444cqh);
     text-shadow: 0 1px 6px rgba(0,0,0,.85); pointer-events: none;
 }
 /* Vertical video: subtitles sit well above the bottom, clear of the player

@@ -5,9 +5,12 @@ keyboard-driven tool for fixing/merging/splitting SRT subtitles after the shared
 `SrtEngine` auto-processing pipeline. It is the sole editor (the v1–v5 prototype
 folders were removed).
 
-**⚠ Open item before anything else:** the subtitle display's font size is
-flagged **needs review** — see the first backlog item. It works, but the sizing
-model is not what the user wants. Do not build on it until that is settled.
+**⚠ Open item before anything else:** the main editing screen's auto-fit font
+size is flagged **needs review** — see the first backlog item. It works, but
+the sizing model is not what the user wants. Do not build on it until that is
+settled. (This is the `.me-editor` two-line display only — unrelated to the
+**Caption font size** / **Caption alignment** fields, which size the
+burned-in-subtitle preview over the floating video and are not flagged.)
 
 ## Recent changes (this round)
 
@@ -88,6 +91,29 @@ model is not what the user wants. Do not build on it until that is settled.
    paths in `srt-manual-editor/index.html`, `cli.js`'s `JSROOT` (now two levels
    up, not one), and **`whisper_transcriber/app.py`**, which invokes the CLI by
    absolute path and is in a separate repo — see the note at the end.
+7. **The Options panel's font-size `<select>` was replaced with a caption
+   font-size field + alignment `<select>`, and now targets the floating
+   video's caption, not the main editing screen.** The old control (Default /
+   Small / Smaller / Smallest) only ever scaled `.me-editor`'s two-line
+   display — it never touched the burned-in-subtitle preview over the video,
+   which was hard-coded to `4.444cqh`, centered. The new **Caption font size**
+   (a `%`-of-frame-height number field, written straight into `--me-cap-fs` in
+   `cqh`) and **Caption alignment** (`--me-cap-align`) style
+   `.me-float-caption` directly, and both persist to localStorage
+   (`srt-manual-editor-cap-font-size` / `-cap-align`). They default per the
+   loaded video's own shape — read off `videoWidth/videoHeight` in the same
+   `loadedmetadata` handler that calls `lockAspect` — **4.444% / center on
+   16:9** (unchanged from before) and **6% / left on 9:16** (clear of a
+   portrait player's chrome, same reasoning as the existing `bottom: 25%`
+   rule). `app.js`'s `setCaptionOrientation()` only resets the fields when the
+   orientation actually *changes* (tracked in `srt-manual-editor-cap-orient`),
+   so reloading or resizing the same clip never clobbers a manual tweak.
+   The main-editor auto-fit sizing (`--me-font-px`, the reference-line
+   measurement described below) is unchanged and still runs unconditionally —
+   only the small/smaller/smallest *scale* on top of it (`--me-fs-scale`,
+   `.me-fs-small/smaller/smallest`) was removed along with the `<select>` that
+   drove it. That does not resolve the "needs review" backlog item below; it
+   just removes the option that no longer has a home in the Options panel.
 
 ## Earlier rounds
 
@@ -249,13 +275,19 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
     `offsetWidth` is 0, so `currentWidth()` falls back to the inline width and
     then to the stylesheet's.
   - **The caption is sized as a share of the frame height, not in page pixels.**
-    `container-type: size` on `.me-float-video` plus `font-size: 4.444cqh` on
-    the caption. The number is the engine's own model read as a proportion: a
-    48px Lato line (`SPLIT_FONT`) on a 1080-high frame is 48/1080 = 4.444%. So
+    `container-type: size` on `.me-float-video` plus `font-size: var(--me-cap-fs)`
+    on the caption, a `cqh` value written by `app.js` from the **Caption font
+    size** field in the Options panel (`--me-cap-align` for **Caption
+    alignment**, same mechanism). The 16:9 default, 4.444%, is unchanged from
+    before and is the engine's own model read as a proportion: a 48px Lato line
+    (`SPLIT_FONT`) on a 1080-high frame is 48/1080 = 4.444% — so at that default
     the subtitle occupies the same share of the picture at any window size, and
     the engine's 900px `MAX_LINE_PX` is 46.9% of the frame width. **If
-    `SPLIT_FONT` or the assumed 1080 reference frame ever changes, this number
-    has to move with it** — nothing derives it at runtime.
+    `SPLIT_FONT` or the assumed 1080 reference frame ever changes, the 16:9
+    default has to move with it** — nothing derives it at runtime. The 9:16
+    default is 6%, left-aligned. Both fields are user-editable and persist to
+    localStorage; `setCaptionOrientation()` in `app.js` resets them to the
+    shape's default only when the video's orientation actually changes.
   - **Vertical placement differs by orientation**: `bottom: 5%` for landscape,
     `25%` under `.me-portrait`, since 9:16 subtitles have to clear the chrome
     social players stack over the bottom of the frame.
@@ -331,11 +363,14 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   top edge is kept level with the main subtitle display top. It has **no title
   bar** — it carries options as well as shortcuts, so a "Shortcuts" header named
   the wrong thing; `✕` floats in the top-right corner instead. An **Options**
-  section at the top holds a font-size `<select>` that scales only the main
-  two-line subtitle display (`.me-editor .me-line` + the in-place edit box) and
-  the **continuation dashes** checkbox. Both choices persist.
-  (The sizes the `<select>` scales are the flagged ones — see backlog.)
-  Note the whole quicksheet — and therefore both options — is hidden below
+  section at the top holds the **Caption font size** field and **Caption
+  alignment** `<select>` — these style the burned-in-subtitle preview over the
+  floating video, defaulting per the loaded clip's aspect ratio (see round 7
+  above) — and the **continuation dashes** checkbox. All three persist.
+  The main two-line subtitle display (`.me-editor .me-line` + the in-place edit
+  box) has no user-facing size control any more; it always auto-fits (the
+  flagged sizing model — see backlog).
+  Note the whole quicksheet — and therefore all three options — is hidden below
   1300px, same as before. **Subtitle length is deliberately NOT here** — it is a
   destructive action, so it lives on the toolbar (see below) where it is visible
   at every width.
@@ -572,8 +607,9 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   `a·fontSize + b` — two probes solve it. Re-fitted on resize and after
   `document.fonts.ready` (a size measured with the fallback font is wrong).
   The fit targets `REF_WIDTH_FACTOR` (0.95) of the available column width — at
-  the full width the frame read slightly too wide. The font-size `<select>`
-  scales the fitted size via `--me-fs-scale`; "Default" is the plain fit.
+  the full width the frame read slightly too wide. There is no user-facing
+  scale on top of the fit any more (the old font-size `<select>` and
+  `--me-fs-scale` were removed — see round 7 above).
   **The font size this produces is flagged needs review — see backlog.**
 - `test/smoke.test.js` — jsdom smoke tests. Run with `npm test`.
 

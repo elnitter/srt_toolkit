@@ -346,16 +346,21 @@ This one is far too short
         assert.ok(s2.startMs - s1.endMs >= 80, `min gap kept between neighbours (gap=${s2.startMs - s1.endMs}ms)`);
         assert.ok(s1.endMs % 40 === 0 && s2.startMs % 40 === 0, 'boundaries stay on the frame grid');
 
-        // Options: font-size <select> in the quicksheet scales only the main editor lines.
-        const fontSel = doc.getElementById('meFontSize');
-        assert.ok(fontSel, 'Options font-size select present');
-        fontSel.value = 'small';
-        fontSel.dispatchEvent(new window.Event('change', { bubbles: true }));
-        assert.ok(doc.querySelector('.me-editor').classList.contains('me-fs-small'), 'select applies the small class to the editor');
-        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-font-size'), 'small', 'font size persisted');
-        fontSel.value = 'default';
-        fontSel.dispatchEvent(new window.Event('change', { bubbles: true }));
-        assert.ok(!doc.querySelector('.me-editor').classList.contains('me-fs-small'), 'default removes the class');
+        // Options: caption font-size field + alignment <select> in the quicksheet
+        // style the burned-in-subtitle preview over the floating video.
+        const capFsEl = doc.getElementById('meCapFontSize');
+        const capAlignEl = doc.getElementById('meCapAlign');
+        assert.ok(capFsEl, 'Options caption font-size field present');
+        assert.ok(capAlignEl, 'Options caption alignment select present');
+        capFsEl.value = '8';
+        capFsEl.dispatchEvent(new window.Event('input', { bubbles: true }));
+        capAlignEl.value = 'right';
+        capAlignEl.dispatchEvent(new window.Event('change', { bubbles: true }));
+        const floatVideo = doc.getElementById('floatVideo');
+        assert.strictEqual(floatVideo.style.getPropertyValue('--me-cap-fs'), '8cqh', 'caption font size applied');
+        assert.strictEqual(floatVideo.style.getPropertyValue('--me-cap-align'), 'right', 'caption alignment applied');
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-cap-font-size'), '8', 'caption font size persisted');
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-cap-align'), 'right', 'caption alignment persisted');
     });
 }
 
@@ -1459,6 +1464,35 @@ async function testVideoPreview() {
         // Deselecting clears the preview rather than leaving a stale cue on it.
         Ed.remove();
         assert.strictEqual(cap.children.length, 0, 'no subtitle selected leaves the preview empty');
+
+        // Caption font size + alignment default per the loaded clip's own shape,
+        // driven off the video element's real `loadedmetadata` event (not
+        // `SrtShell.lockAspect` directly, which the aspect assertions above use).
+        const video = doc.getElementById('video');
+        const capFsEl = doc.getElementById('meCapFontSize');
+        const capAlignEl = doc.getElementById('meCapAlign');
+        Object.defineProperty(video, 'videoWidth', { value: 1920, configurable: true });
+        Object.defineProperty(video, 'videoHeight', { value: 1080, configurable: true });
+        video.dispatchEvent(new window.Event('loadedmetadata'));
+        assert.strictEqual(box.style.getPropertyValue('--me-cap-fs'), '4.444cqh', '16:9 caption font size defaults to 4.444%');
+        assert.strictEqual(box.style.getPropertyValue('--me-cap-align'), 'center', '16:9 caption defaults to centered');
+        assert.strictEqual(capFsEl.value, '4.444', '16:9 caption font size field reflects the default');
+        assert.strictEqual(capAlignEl.value, 'center', '16:9 caption alignment field reflects the default');
+
+        Object.defineProperty(video, 'videoWidth', { value: 1080, configurable: true });
+        Object.defineProperty(video, 'videoHeight', { value: 1920, configurable: true });
+        video.dispatchEvent(new window.Event('loadedmetadata'));
+        assert.strictEqual(box.style.getPropertyValue('--me-cap-fs'), '6cqh', '9:16 caption font size defaults to 6%');
+        assert.strictEqual(box.style.getPropertyValue('--me-cap-align'), 'left', '9:16 caption defaults to left-aligned');
+        assert.strictEqual(capFsEl.value, '6', '9:16 caption font size field reflects the default');
+        assert.strictEqual(capAlignEl.value, 'left', '9:16 caption alignment field reflects the default');
+
+        // A manual tweak survives reloading the SAME orientation of clip — only
+        // an actual orientation change resets the fields.
+        capFsEl.value = '9';
+        capFsEl.dispatchEvent(new window.Event('input', { bubbles: true }));
+        video.dispatchEvent(new window.Event('loadedmetadata'));
+        assert.strictEqual(capFsEl.value, '9', 'a manual tweak is not reset by reloading the same orientation');
     });
 }
 
