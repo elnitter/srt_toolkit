@@ -28,14 +28,24 @@
     // onProgress receives { phase: 'read'|'decode', fraction: 0..1|null }.
     // 'read' reports real file-read progress; 'decode' has no progress events,
     // so fraction is null (caller switches to an indeterminate indicator).
+    //
+    // Nothing here waits for the context to resume. A context created before
+    // the page has been clicked in starts suspended, and `resume()` on a
+    // suspended context returns a promise that stays pending until the browser
+    // sees a user gesture — so a page opened programmatically (the transcriber
+    // hands the editor a `?media=` URL) sat on "Reading video…" forever. The
+    // context is only ever used to decode: `decodeAudioData` does not need it
+    // running, so the resume is fired off for the browsers that like it and
+    // the decode goes ahead regardless.
     function decode(file, onProgress) {
         return new Promise(function (resolve, reject) {
             const ac = audioContext();
             if (!ac) return reject(new Error('Web Audio is not supported in this browser'));
             const notify = (p) => { if (onProgress) onProgress(p); };
-            const resume = (ac.state === 'suspended' && typeof ac.resume === 'function')
-                ? ac.resume().catch(() => {}) : Promise.resolve();
-            resume
+            if (ac.state === 'suspended' && typeof ac.resume === 'function') {
+                try { const r = ac.resume(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+            }
+            Promise.resolve()
                 .then(() => readFile(file, f => notify({ phase: 'read', fraction: f })))
                 .then(function (arrBuf) {
                     notify({ phase: 'decode', fraction: null });
