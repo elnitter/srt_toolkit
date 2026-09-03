@@ -11,6 +11,22 @@ model is not what the user wants. Do not build on it until that is settled.
 
 ## Recent changes (this round)
 
+0. **The editor can be pointed at a file: `?json=<url>&name=<base>`** (or
+   `?srt=<url>`). `SrtShell.openFromQuery()` fetches it on boot and loads it
+   like a picked file; the "load last session" banner stays hidden when it
+   fires, because the page was opened to work on *that* file. A failed fetch is
+   a toast, never a blank page. It needs the page served over **http** — on a
+   `file://` URL the browser refuses to fetch anything — which is what the
+   Whisper Transcriber app now does: it serves this suite on
+   `http://127.0.0.1:8781` and opens the editor with a finished transcript's
+   `_transcript.json` already loaded, so a subtitle fix no longer starts with
+   hunting for the file in a picker. Note that a `file://` visit and a
+   `127.0.0.1` visit are **different origins**, so they do not share the
+   localStorage session.
+   The three loaders behind the picker collapsed into one:
+   `loadSubtitleText(text, base, isJson)`, shared by the file input, the drop
+   handler and the URL.
+
 1. **The quicksheet lost its "Shortcuts" title bar.** The sheet holds the
    Options section as well as the key list, so a header naming only one of them
    labelled the wrong thing. `.me-legend-head` is gone; `#legendClose` (`✕`) is
@@ -514,12 +530,14 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   wiring (plain-key handler skips ⌘/Ctrl/Alt combos), `renderLegend` (grouped
   quicksheet), `bindLegendToggle` (collapsible sidebar, persisted),
   `makeFloating` (drag/move/resize, persisted rect) + `lockAspect` (ties a
-  floater to the loaded video's width/height ratio). `readSubtitleFile` is the
-  single entry point for all three formats — a `.json` carrying the project
-  marker goes to `SrtEditor.loadProject`, any other `.json` to
+  floater to the loaded video's width/height ratio). `loadSubtitleText(text, base,
+  isJson)` is the single entry point for all three formats — a `.json` carrying
+  the project marker goes to `SrtEditor.loadProject`, any other `.json` to
   `SrtEditor.loadJSON`,
   anything else is read as SRT text, and a `.txt` that actually holds JSON is
-  caught by its first non-space character. Button and drag-and-drop share it.
+  caught by its first non-space character. The button, drag-and-drop
+  (`readSubtitleFile`) and `openFromQuery` (`?json=`/`?srt=`, fetched) all
+  share it.
   `saveFile` backs both downloads (`downloadId` → SRT, `projectId` → project).
 - `srt-manual-editor/app.js` — UI (list + word editor + palette), toolbar
   labels (`updateToolbarLabels`: one Load/Replace button naming the loaded

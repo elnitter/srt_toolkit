@@ -725,11 +725,19 @@
     renderSelect();
     alignLegend();
     updateToolbarLabels();
+    // Pointed at a file (`?json=…`, as the transcriber app does when it hands a
+    // finished transcript over)? Load it, and say nothing about the last
+    // session: the page was opened to work on this file, not to resume.
+    const opening = SrtShell.openFromQuery();
+    if (opening) {
+        opening.then(() => { alignLegend(); updateToolbarLabels(); }).catch(() => {});
+    }
+
     // On boot, default to starting a new session (editor starts empty). If a
     // previous session exists, show a dismissible banner below the header asking
     // whether to load it (naming the video file used) — but don't block.
     const savedVideo = SrtEditor.persistedVideoName?.();
-    if (savedVideo !== null && savedVideo !== undefined) {
+    if (!opening && savedVideo !== null && savedVideo !== undefined) {
         const banner = $('resumeBanner');
         banner.classList.remove('hidden');
         const vn = savedVideo ? ` <span class="me-resume-video">${SrtShell.escapeHtml(savedVideo)}</span>` : 'the same subtitles';

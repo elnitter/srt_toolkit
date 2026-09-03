@@ -147,43 +147,64 @@
         // extension decides; a `.txt` holding JSON is still detected by its
         // first non-space character, since the two formats never look alike.
         function readSubtitleFile(file) {
-            const name = (file.name || '').toLowerCase();
-            if (name.endsWith('.json')) { readJson(file); return; }
+            const base = baseNameOf(file);
             const reader = new FileReader();
-            reader.onload = e => {
-                const text = String(e.target.result || '');
-                if (/^\s*[{[]/.test(text)) readJsonText(text, file);
-                else loadSrtText(text, file);
-            };
+            reader.onload = e => loadSubtitleText(String(e.target.result || ''), base,
+                                                  (file.name || '').toLowerCase().endsWith('.json'));
             reader.readAsText(file, 'UTF-8');
         }
 
         function baseNameOf(file) { return file.name.replace(/\.[^/.]+$/, ''); }
 
-        function loadSrtText(text, file) {
-            const count = SrtEditor.loadSRT(text, baseNameOf(file));
-            shell.toast(`Loaded ${count} subtitles (auto-processed)`);
+        // One entry point for text from anywhere — a picked file, a drop, or a
+        // URL. `isJson` is what the extension said; a `.txt` holding JSON is
+        // still detected by its first non-space character, since the two
+        // formats never look alike.
+        function loadSubtitleText(text, base, isJson) {
+            if (isJson || /^\s*[{[]/.test(text)) loadJsonText(text, base);
+            else {
+                const count = SrtEditor.loadSRT(text, base);
+                shell.toast(`Loaded ${count} subtitles (auto-processed)`);
+            }
         }
+        shell.loadSubtitleText = loadSubtitleText;
 
-        function readJsonText(text, file) {
+        function loadJsonText(text, base) {
             let data = null;
             try { data = JSON.parse(text); }
             catch (err) { shell.toast('Invalid JSON: ' + (err && err.message ? err.message : 'parse error')); return; }
             // A project export is restored as-is; only a raw transcript is built.
             if (SrtEditor.isProjectData && SrtEditor.isProjectData(data)) {
-                const n = SrtEditor.loadProject(data, baseNameOf(file));
+                const n = SrtEditor.loadProject(data, base);
                 if (n > 0) shell.toast(`Restored project — ${n} subtitles, exactly as saved`);
                 return;
             }
-            const count = SrtEditor.loadJSON(data, baseNameOf(file));
+            const count = SrtEditor.loadJSON(data, base);
             if (count > 0) shell.toast(`Loaded ${count} subtitles (word-timed from JSON)`);
         }
+    };
 
-        function readJson(file) {
-            const reader = new FileReader();
-            reader.onload = e => readJsonText(String(e.target.result || ''), file);
-            reader.readAsText(file, 'UTF-8');
-        }
+    // ── Opening a file the page was pointed at ───────────────────────────────
+    // `?json=<url>&name=<base>` (or `?srt=<url>`) loads that file straight into
+    // the editor, so another program can hand a transcript over instead of the
+    // user finding it in a picker. It needs the page to be served over http —
+    // on a file:// URL the browser refuses to fetch anything, and the promise
+    // rejects with the reason on screen.
+    shell.openFromQuery = () => {
+        let params;
+        try { params = new URLSearchParams(window.location.search); } catch (e) { return null; }
+        const url = params.get('json') || params.get('srt');
+        if (!url) return null;
+        const isJson = !!params.get('json');
+        const base = params.get('name') || decodeURIComponent(url).replace(/^.*\//, '').replace(/\.[^/.]+$/, '') || 'transcript';
+        return fetch(url)
+            .then(r => { if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.text(); })
+            .then(text => { shell.loadSubtitleText(text, base, isJson); return base; })
+            .catch(err => {
+                shell.toast('Could not open the file it was pointed at: ' +
+                            (err && err.message ? err.message : 'load failed'));
+                throw err;
+            });
     };
 
     // ── Keymap → action dispatcher ───────────────────────────────────────────
