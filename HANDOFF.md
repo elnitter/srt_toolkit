@@ -123,10 +123,11 @@ burned-in-subtitle preview over the floating video and are not flagged.)
    (up from the 6% — 64.8px — in item 7). The localStorage key changed from
    `srt-manual-editor-cap-font-size` to `srt-manual-editor-cap-font-px` so an
    old stored percentage is never misread as a pixel value.
-9. **Captions get a 5% left margin, not 2%.** `.me-float-caption`'s `left`
-   inset moved from `2%` to `5%` (the `right` inset is still `2%`) so
+9. **Captions get a 10% left margin, not 2%.** `.me-float-caption`'s `left`
+   inset moved from `2%` to `10%` (the `right` inset is still `2%`) so
    left-aligned text — the 9:16 default from item 7 — isn't flush against the
    frame edge. Applies to every orientation and alignment, not just portrait.
+   (Started at 5%, bumped to 10% right after.)
 10. **Subtitle length moved back into the Options panel, and now hides itself
     when there is nothing to rebuild.** Supersedes the toolbar placement from
     item 2 above — `#densityBtn` / `#densityBtnVal` are unchanged, but they now
@@ -319,7 +320,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   - **Vertical placement differs by orientation**: `bottom: 5%` for landscape,
     `25%` under `.me-portrait`, since 9:16 subtitles have to clear the chrome
     social players stack over the bottom of the frame. **Horizontal inset is
-    `left: 5%; right: 2%`** — the wider left margin keeps left-aligned text
+    `left: 10%; right: 2%`** — the wider left margin keeps left-aligned text
     (the 9:16 default) off the frame edge; it applies at every orientation.
   - **No native controls** (`videoEl.controls = false` in both load paths). The
     bar rendered over the bottom of the frame — where the subtitle is — and it
@@ -798,7 +799,7 @@ intermittently fail).
       / 80px (9:16) defaults, entered against the engine's 1080-tall reference
       frame, come from the engine's 48px-on-1080 model, not from a measured
       output — put the same cue through the real burn-in and compare. Same for
-      the 5% / 25% bottom margins (landscape / vertical) and the 5% / 2%
+      the 5% / 25% bottom margins (landscape / vertical) and the 10% / 2%
       left / right margins. All are one-line changes in `editor.css`
       (`.me-float-caption`, `.me-portrait`) or the `CAP_DEFAULTS` in `app.js`.
       Also worth checking with an actual 9:16 file that the frame doesn't fight

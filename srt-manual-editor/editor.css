@@ -314,10 +314,10 @@
    container and no JS has to run again on resize). The 16:9 default is 48px —
    the engine's own model of a 48px Lato line on a 1080-high frame — and the
    9:16 default is 80px; both, plus the alignment (`--me-cap-align`), are set
-   per the video's own aspect ratio, see app.js. The extra left inset (5%, vs.
+   per the video's own aspect ratio, see app.js. The extra left inset (10%, vs.
    2% on the right) keeps left-aligned text off the frame edge. */
 .me-float-video .me-float-caption {
-    position: absolute; left: 5%; right: 2%; bottom: 5%;
+    position: absolute; left: 10%; right: 2%; bottom: 5%;
     color: #fff; text-align: var(--me-cap-align, center); font-weight: 700;
     font-family: 'Lato', sans-serif; line-height: 1.15;
     font-size: var(--me-cap-fs, 4.444cqh);
