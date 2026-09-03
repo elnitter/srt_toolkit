@@ -346,20 +346,21 @@ This one is far too short
         assert.ok(s2.startMs - s1.endMs >= 80, `min gap kept between neighbours (gap=${s2.startMs - s1.endMs}ms)`);
         assert.ok(s1.endMs % 40 === 0 && s2.startMs % 40 === 0, 'boundaries stay on the frame grid');
 
-        // Options: caption font-size field + alignment <select> in the quicksheet
+        // Options: caption font-size field (entered in px, against the engine's
+        // 1080-tall reference frame) + alignment <select> in the quicksheet
         // style the burned-in-subtitle preview over the floating video.
         const capFsEl = doc.getElementById('meCapFontSize');
         const capAlignEl = doc.getElementById('meCapAlign');
         assert.ok(capFsEl, 'Options caption font-size field present');
         assert.ok(capAlignEl, 'Options caption alignment select present');
-        capFsEl.value = '8';
+        capFsEl.value = '108';
         capFsEl.dispatchEvent(new window.Event('input', { bubbles: true }));
         capAlignEl.value = 'right';
         capAlignEl.dispatchEvent(new window.Event('change', { bubbles: true }));
         const floatVideo = doc.getElementById('floatVideo');
-        assert.strictEqual(floatVideo.style.getPropertyValue('--me-cap-fs'), '8cqh', 'caption font size applied');
+        assert.strictEqual(floatVideo.style.getPropertyValue('--me-cap-fs'), '10.000cqh', 'caption font size converted from px (108/1080 = 10%)');
         assert.strictEqual(floatVideo.style.getPropertyValue('--me-cap-align'), 'right', 'caption alignment applied');
-        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-cap-font-size'), '8', 'caption font size persisted');
+        assert.strictEqual(window.localStorage.getItem('srt-manual-editor-cap-font-px'), '108', 'caption font size (px) persisted');
         assert.strictEqual(window.localStorage.getItem('srt-manual-editor-cap-align'), 'right', 'caption alignment persisted');
     });
 }
@@ -672,10 +673,13 @@ async function testDensity() {
         const n0 = Ed.loadJSON(json, 'density');
         const btn = doc.getElementById('densityBtn');
         const overlay = doc.getElementById('denOverlay');
+        const optRow = doc.getElementById('densityOptRow');
         const rows = () => Array.from(doc.getElementById('denList').children);
         assert.ok(btn && overlay, 'subtitle-length button + picker present');
         assert.strictEqual(doc.getElementById('densityBtnVal').textContent, Ed.densityLabel(),
-            'the toolbar button names the current stop');
+            'the options-panel button names the current stop');
+        assert.ok(optRow && !optRow.classList.contains('hidden'),
+            'the options-panel row shows once a JSON transcript is in memory to rebuild from');
 
         btn.click();
         assert.ok(!overlay.classList.contains('hidden'), 'the button opens the picker');
@@ -703,9 +707,11 @@ async function testDensity() {
             'the button follows the new stop');
 
         // With an SRT loaded there is nothing to re-chunk: the pick is just saved
-        // for the next import, and the picker says so instead of warning.
+        // for the next import, and the picker says so instead of warning — and
+        // the options-panel row hides itself, since there is nothing it can do.
         Ed.loadSRT('1\n00:00:01,000 --> 00:00:03,000\nHei der\n', 'srt');
         assert.ok(!Ed.canRebuildJSON(), 'an SRT load clears the re-chunkable JSON');
+        assert.ok(optRow.classList.contains('hidden'), 'the options-panel row hides once there is no JSON to rebuild from');
         btn.click();
         assert.ok(!/lost/i.test(doc.getElementById('denMsg').textContent),
             'no destructive warning when there is nothing to rebuild');
@@ -1474,25 +1480,25 @@ async function testVideoPreview() {
         Object.defineProperty(video, 'videoWidth', { value: 1920, configurable: true });
         Object.defineProperty(video, 'videoHeight', { value: 1080, configurable: true });
         video.dispatchEvent(new window.Event('loadedmetadata'));
-        assert.strictEqual(box.style.getPropertyValue('--me-cap-fs'), '4.444cqh', '16:9 caption font size defaults to 4.444%');
+        assert.strictEqual(box.style.getPropertyValue('--me-cap-fs'), '4.444cqh', '16:9 caption font size defaults to 48px (48/1080 = 4.444%)');
         assert.strictEqual(box.style.getPropertyValue('--me-cap-align'), 'center', '16:9 caption defaults to centered');
-        assert.strictEqual(capFsEl.value, '4.444', '16:9 caption font size field reflects the default');
+        assert.strictEqual(capFsEl.value, '48', '16:9 caption font size field reflects the default (px)');
         assert.strictEqual(capAlignEl.value, 'center', '16:9 caption alignment field reflects the default');
 
         Object.defineProperty(video, 'videoWidth', { value: 1080, configurable: true });
         Object.defineProperty(video, 'videoHeight', { value: 1920, configurable: true });
         video.dispatchEvent(new window.Event('loadedmetadata'));
-        assert.strictEqual(box.style.getPropertyValue('--me-cap-fs'), '6cqh', '9:16 caption font size defaults to 6%');
+        assert.strictEqual(box.style.getPropertyValue('--me-cap-fs'), '7.407cqh', '9:16 caption font size defaults to 80px (80/1080 = 7.407%)');
         assert.strictEqual(box.style.getPropertyValue('--me-cap-align'), 'left', '9:16 caption defaults to left-aligned');
-        assert.strictEqual(capFsEl.value, '6', '9:16 caption font size field reflects the default');
+        assert.strictEqual(capFsEl.value, '80', '9:16 caption font size field reflects the default (px)');
         assert.strictEqual(capAlignEl.value, 'left', '9:16 caption alignment field reflects the default');
 
         // A manual tweak survives reloading the SAME orientation of clip — only
         // an actual orientation change resets the fields.
-        capFsEl.value = '9';
+        capFsEl.value = '90';
         capFsEl.dispatchEvent(new window.Event('input', { bubbles: true }));
         video.dispatchEvent(new window.Event('loadedmetadata'));
-        assert.strictEqual(capFsEl.value, '9', 'a manual tweak is not reset by reloading the same orientation');
+        assert.strictEqual(capFsEl.value, '90', 'a manual tweak is not reset by reloading the same orientation');
     });
 }
 

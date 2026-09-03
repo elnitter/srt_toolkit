@@ -200,6 +200,7 @@
     }
 
     function renderList() {
+        syncDensityUI();
         const subs = SrtEditor.subs();
         const active = SrtEditor.activeIndex();
         const list = $('list');
@@ -435,17 +436,22 @@
 
     // ── Options: caption font size + alignment (display on top of the video) ──
     // The floating video's caption is a preview of the burned-in subtitle, sized
-    // as a share of the frame HEIGHT (`--me-cap-fs`, read in `cqh` by
-    // editor.css) so it scales with the frame at any window size. Defaults
-    // follow the clip's own shape: centered at the 16:9 size the engine already
-    // renders at, left-aligned and larger on 9:16 so it clears a portrait
-    // player's chrome. Both fields are editable, so either can be overridden.
-    const CAP_FS_KEY = 'srt-manual-editor-cap-font-size';
+    // as a share of the frame HEIGHT so it scales with the frame at any window
+    // size. The field is entered in **px against the engine's own 1080-tall
+    // reference frame** — the same reference `SrtEngine.SPLIT_FONT` (48px) is
+    // measured against — and converted here to the `cqh` that `--me-cap-fs`
+    // actually carries, so the on-screen preview still scales correctly when
+    // the floating video is resized. Defaults follow the clip's own shape:
+    // centered at 48px (the engine's own line height) on 16:9, left-aligned and
+    // larger (80px) on 9:16 so it clears a portrait player's chrome. Both
+    // fields are editable, so either can be overridden.
+    const CAP_REF_FRAME_H = 1080;
+    const CAP_FS_KEY = 'srt-manual-editor-cap-font-px';
     const CAP_ALIGN_KEY = 'srt-manual-editor-cap-align';
     const CAP_ORIENT_KEY = 'srt-manual-editor-cap-orient';
     const CAP_DEFAULTS = {
-        landscape: { fs: 4.444, align: 'center' },
-        portrait: { fs: 6, align: 'left' },
+        landscape: { fs: 48, align: 'center' },
+        portrait: { fs: 80, align: 'left' },
     };
     const capFsEl = $('meCapFontSize');
     const capAlignEl = $('meCapAlign');
@@ -459,7 +465,8 @@
         if (!floatVideo) return;
         const fs = (capFsEl && parseFloat(capFsEl.value)) || CAP_DEFAULTS.landscape.fs;
         const align = (capAlignEl && capAlignEl.value) || CAP_DEFAULTS.landscape.align;
-        floatVideo.style.setProperty('--me-cap-fs', fs + 'cqh');
+        const cqh = (fs / CAP_REF_FRAME_H) * 100;
+        floatVideo.style.setProperty('--me-cap-fs', cqh.toFixed(3) + 'cqh');
         floatVideo.style.setProperty('--me-cap-align', align);
         try {
             window.localStorage.setItem(CAP_FS_KEY, String(fs));
@@ -632,6 +639,8 @@
     }
     function syncDensityUI() {
         if (densityBtnVal) densityBtnVal.textContent = SrtEditor.densityLabel();
+        const row = $('densityOptRow');
+        if (row) row.classList.toggle('hidden', !SrtEditor.canRebuildJSON());
     }
 
     function renderDensityList() {

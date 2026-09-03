@@ -30,9 +30,6 @@
             <input type="file" id="videoInput" accept="video/*" class="hidden">
             <span class="me-file-name" id="videoName"></span>
             <span class="me-count" id="count"></span>
-            <!-- Subtitle length: an ACTION, not a setting — it re-chunks every
-                 subtitle from the imported JSON. Opens the picker below. -->
-            <button class="me-btn" id="densityBtn" title="Rebuild every subtitle from the imported JSON at a different length">⇋ Subtitle length: <span class="me-btn-val" id="densityBtnVal"></span></button>
             <button class="me-btn me-primary me-dl" id="downloadBtn">↓ Download SRT</button>
             <button class="me-btn" id="exportProjectBtn" title="Save everything — subtitles, word timings, line breaks and options — as a project file that reloads exactly as it is now">↓ Export project</button>
             <span class="me-saved" id="savedAt" title="Every edit is saved to this browser straight away. “Load last session” on the next visit restores this."></span>
@@ -137,7 +134,7 @@
             <label class="me-opt-row">
                 <span>Caption font size</span>
                 <span class="me-opt-num-wrap">
-                    <input type="number" id="meCapFontSize" class="me-opt-num" min="1" max="20" step="0.1">%
+                    <input type="number" id="meCapFontSize" class="me-opt-num" min="8" max="200" step="1">px
                 </span>
             </label>
             <label class="me-opt-row">
@@ -153,6 +150,14 @@
                 <span>Continuation dashes (–)</span>
                 <input type="checkbox" id="meDashes" checked>
             </label>
+            <!-- Subtitle length: an ACTION, not a setting — it re-chunks every
+                 subtitle from the imported JSON, so it only makes sense (and only
+                 shows) once a JSON transcript is actually in memory to rebuild
+                 from. Opens the picker dialog below. -->
+            <div class="me-opt-row hidden" id="densityOptRow">
+                <span>Subtitle length</span>
+                <button class="me-btn" id="densityBtn" title="Rebuild every subtitle from the imported JSON at a different length">⇋ <span class="me-btn-val" id="densityBtnVal"></span></button>
+            </div>
         </div>
         <div class="me-legend-body" id="legendBody"></div>
     </aside>

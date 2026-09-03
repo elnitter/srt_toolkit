@@ -97,23 +97,49 @@ burned-in-subtitle preview over the floating video and are not flagged.)
    Small / Smaller / Smallest) only ever scaled `.me-editor`'s two-line
    display — it never touched the burned-in-subtitle preview over the video,
    which was hard-coded to `4.444cqh`, centered. The new **Caption font size**
-   (a `%`-of-frame-height number field, written straight into `--me-cap-fs` in
-   `cqh`) and **Caption alignment** (`--me-cap-align`) style
-   `.me-float-caption` directly, and both persist to localStorage
-   (`srt-manual-editor-cap-font-size` / `-cap-align`). They default per the
-   loaded video's own shape — read off `videoWidth/videoHeight` in the same
-   `loadedmetadata` handler that calls `lockAspect` — **4.444% / center on
-   16:9** (unchanged from before) and **6% / left on 9:16** (clear of a
-   portrait player's chrome, same reasoning as the existing `bottom: 25%`
-   rule). `app.js`'s `setCaptionOrientation()` only resets the fields when the
-   orientation actually *changes* (tracked in `srt-manual-editor-cap-orient`),
-   so reloading or resizing the same clip never clobbers a manual tweak.
+   and **Caption alignment** (`--me-cap-align`) style `.me-float-caption`
+   directly, and both persist to localStorage. They default per the loaded
+   video's own shape — read off `videoWidth/videoHeight` in the same
+   `loadedmetadata` handler that calls `lockAspect`. `app.js`'s
+   `setCaptionOrientation()` only resets the fields when the orientation
+   actually *changes* (tracked in `srt-manual-editor-cap-orient`), so
+   reloading or resizing the same clip never clobbers a manual tweak.
    The main-editor auto-fit sizing (`--me-font-px`, the reference-line
    measurement described below) is unchanged and still runs unconditionally —
    only the small/smaller/smallest *scale* on top of it (`--me-fs-scale`,
    `.me-fs-small/smaller/smallest`) was removed along with the `<select>` that
    drove it. That does not resolve the "needs review" backlog item below; it
    just removes the option that no longer has a home in the Options panel.
+   (The field's unit and defaults changed again immediately after — see item 8.)
+8. **Caption font size is entered in px, not %, and the 9:16 default is
+   larger.** The field now reads/writes **px against the engine's own
+   1080-tall reference frame** — the same reference `SrtEngine.SPLIT_FONT`
+   (48px) is already measured against — rather than a raw `cqh` percentage;
+   `app.js` converts it (`cqh = px / 1080 * 100`) before writing
+   `--me-cap-fs`, so the preview still scales correctly when the floating
+   video is resized (the `cqh` mechanism from item 7 is unchanged, only the
+   field's unit is). Defaults: **48px / center on 16:9** (`48/1080 = 4.444%`,
+   numerically identical to the old default) and **80px / left on 9:16**
+   (up from the 6% — 64.8px — in item 7). The localStorage key changed from
+   `srt-manual-editor-cap-font-size` to `srt-manual-editor-cap-font-px` so an
+   old stored percentage is never misread as a pixel value.
+9. **Captions get a 5% left margin, not 2%.** `.me-float-caption`'s `left`
+   inset moved from `2%` to `5%` (the `right` inset is still `2%`) so
+   left-aligned text — the 9:16 default from item 7 — isn't flush against the
+   frame edge. Applies to every orientation and alignment, not just portrait.
+10. **Subtitle length moved back into the Options panel, and now hides itself
+    when there is nothing to rebuild.** Supersedes the toolbar placement from
+    item 2 above — `#densityBtn` / `#densityBtnVal` are unchanged, but they now
+    live in `#densityOptRow` at the bottom of the Options section (after
+    Continuation dashes), instead of the toolbar. `syncDensityUI()` — called
+    from `renderList()`, so it runs after every load and edit — toggles
+    `.hidden` on that row from `SrtEditor.canRebuildJSON()`: an SRT load or a
+    restored session (`state.jsonData` is `null` either way) hides the row
+    outright, rather than showing a button whose picker just says "nothing to
+    rebuild." The `L` key and the command-palette entry still open the picker
+    regardless of the row's visibility, so a stop can still be pre-set before a
+    JSON import — the picker's own "applies to the next JSON import" footer
+    (item 2) still covers that case.
 
 ## Earlier rounds
 
@@ -276,21 +302,25 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
     then to the stylesheet's.
   - **The caption is sized as a share of the frame height, not in page pixels.**
     `container-type: size` on `.me-float-video` plus `font-size: var(--me-cap-fs)`
-    on the caption, a `cqh` value written by `app.js` from the **Caption font
-    size** field in the Options panel (`--me-cap-align` for **Caption
-    alignment**, same mechanism). The 16:9 default, 4.444%, is unchanged from
-    before and is the engine's own model read as a proportion: a 48px Lato line
-    (`SPLIT_FONT`) on a 1080-high frame is 48/1080 = 4.444% — so at that default
-    the subtitle occupies the same share of the picture at any window size, and
+    on the caption, a `cqh` value `app.js` computes from the **Caption font
+    size** field in the Options panel — entered in **px against the engine's
+    1080-tall reference frame** (`cqh = px / 1080 * 100`) — and
+    `--me-cap-align` for **Caption alignment**. The 16:9 default is **48px**
+    (`48/1080 = 4.444%`), the engine's own model read as a proportion: a 48px
+    Lato line (`SPLIT_FONT`) on a 1080-high frame — so at that default the
+    subtitle occupies the same share of the picture at any window size, and
     the engine's 900px `MAX_LINE_PX` is 46.9% of the frame width. **If
     `SPLIT_FONT` or the assumed 1080 reference frame ever changes, the 16:9
     default has to move with it** — nothing derives it at runtime. The 9:16
-    default is 6%, left-aligned. Both fields are user-editable and persist to
-    localStorage; `setCaptionOrientation()` in `app.js` resets them to the
+    default is **80px**, left-aligned. Both fields are user-editable and
+    persist to localStorage (`srt-manual-editor-cap-font-px` /
+    `-cap-align`); `setCaptionOrientation()` in `app.js` resets them to the
     shape's default only when the video's orientation actually changes.
   - **Vertical placement differs by orientation**: `bottom: 5%` for landscape,
     `25%` under `.me-portrait`, since 9:16 subtitles have to clear the chrome
-    social players stack over the bottom of the frame.
+    social players stack over the bottom of the frame. **Horizontal inset is
+    `left: 5%; right: 2%`** — the wider left margin keeps left-aligned text
+    (the 9:16 default) off the frame edge; it applies at every orientation.
   - **No native controls** (`videoEl.controls = false` in both load paths). The
     bar rendered over the bottom of the frame — where the subtitle is — and it
     was never usable anyway, since `pointer-events: none` on the video makes the
@@ -363,10 +393,13 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   top edge is kept level with the main subtitle display top. It has **no title
   bar** — it carries options as well as shortcuts, so a "Shortcuts" header named
   the wrong thing; `✕` floats in the top-right corner instead. An **Options**
-  section at the top holds the **Caption font size** field and **Caption
-  alignment** `<select>` — these style the burned-in-subtitle preview over the
-  floating video, defaulting per the loaded clip's aspect ratio (see round 7
-  above) — and the **continuation dashes** checkbox. All three persist.
+  section at the top holds, in order: the **Caption font size** field (px) and
+  **Caption alignment** `<select>` — these style the burned-in-subtitle
+  preview over the floating video, defaulting per the loaded clip's aspect
+  ratio (see rounds 7–9 above) — the **continuation dashes** checkbox, and
+  the **Subtitle length** row (`#densityOptRow`), which shows only when there
+  is a JSON transcript in memory to rebuild from (round 10). All persist
+  except subtitle length's visibility, which is re-derived on every render.
   The main two-line subtitle display (`.me-editor .me-line` + the in-place edit
   box) has no user-facing size control any more; it always auto-fits (the
   flagged sizing model — see backlog).
@@ -410,11 +443,17 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   off-grid spans would be snapped if reloaded that way rather than re-imported.
   In practice nothing moves, since `loadProject` restores the frame rate the
   spans were saved under.
-- **Subtitle length (JSON import only)**: a **toolbar button** naming the current
-  stop (`#densityBtn` / `#densityBtnVal`), also on `L` and in the palette. It
-  opens a **picker** (`#denOverlay`, list `#denList`, footer `#denMsg`) reusing
-  the frame-rate dialog's shell. Five stops, `Shortest → Longest`, each row
-  showing the stop name plus its `note`; the current one is `.me-active`.
+- **Subtitle length (JSON import only)**: an **Options-panel row**
+  (`#densityOptRow`, bottom of the Options section) naming the current stop
+  (`#densityBtn` / `#densityBtnVal`), also on `L` and in the palette. The row
+  itself only shows when `SrtEditor.canRebuildJSON()` is true — `syncDensityUI()`
+  toggles `.hidden` on it from `renderList()`, so it tracks every load/edit —
+  since a rebuild picker is meaningless with no transcript to rebuild from
+  (round 10; before that it was a toolbar button, always visible — round 2).
+  The button opens a **picker** (`#denOverlay`, list `#denList`, footer
+  `#denMsg`) reusing the frame-rate dialog's shell. Five stops,
+  `Shortest → Longest`, each row showing the stop name plus its `note`; the
+  current one is `.me-active`.
   **This is an action, not a setting** — the stop only ever applies at import
   time, so picking one *is* the commit: with a re-chunkable transcript in memory
   it calls `setDensity` + `rebuildFromJSON` straight away, discarding every
@@ -422,10 +461,11 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   picker footer (`.me-den-warn`) **before** the pick, which is why there is no
   longer a second confirm dialog. With nothing to rebuild — an SRT is loaded, or
   the session came back from localStorage, which keeps the subtitles but not the
-  source JSON — the footer instead says the stop applies to the next JSON
-  import, and the pick is only saved (`canRebuildNow()` in `app.js` decides
-  which of the two it is, and is read *before* `setDensity` so the branch can't
-  flip mid-pick).
+  source JSON — the row is hidden (see above), but the picker remains reachable
+  via `L` / the palette, where the footer instead says the stop applies to the
+  next JSON import, and the pick is only saved (`canRebuildNow()` in `app.js`
+  decides which of the two it is, and is read *before* `setDensity` so the
+  branch can't flip mid-pick).
 
   Each stop is a *total visual width budget* for one subtitle
   (`DENSITY_LEVELS` in `editor-core.js`, resolved by `levelAt`):
@@ -750,13 +790,17 @@ intermittently fail).
       dock/close toggle). Browser-test the quicksheet float/collapse (now with
       no title bar — the `✕` sits in the corner), the drag-resize + move + play
       of the floating video, and the resume banner. Also the subtitle-length
-      toolbar button + picker, the continuation-dash checkbox, and the
-      white/black subtitle frame against the white editor card.
-- [ ] **Verify the preview against a real render.** The caption's 4.444% of frame
-      height comes from the engine's 48px-on-1080 model, not from a measured
+      row (shows/hides with a JSON transcript, opens the same picker) and the
+      caption font-size/alignment fields in the Options panel, the
+      continuation-dash checkbox, and the white/black subtitle frame against
+      the white editor card.
+- [ ] **Verify the preview against a real render.** The caption's 48px (16:9)
+      / 80px (9:16) defaults, entered against the engine's 1080-tall reference
+      frame, come from the engine's 48px-on-1080 model, not from a measured
       output — put the same cue through the real burn-in and compare. Same for
-      the 5% / 25% bottom margins (landscape / vertical). All three are one-line
-      changes in `editor.css` (`.me-float-caption`, `.me-portrait`).
+      the 5% / 25% bottom margins (landscape / vertical) and the 5% / 2%
+      left / right margins. All are one-line changes in `editor.css`
+      (`.me-float-caption`, `.me-portrait`) or the `CAP_DEFAULTS` in `app.js`.
       Also worth checking with an actual 9:16 file that the frame doesn't fight
       the `innerHeight - 40` cap on a short window.
 - [ ] **Preview has no way to be hidden.** With the native controls gone the
