@@ -56,20 +56,28 @@
         if (vidInput) vidInput.addEventListener('change', e => {
             const f = e.target.files[0];
             e.target.value = '';
-            if (f) {
-                const url = URL.createObjectURL(f);
-                videoEl.src = url;
-                // No native controls: the bar would sit over the bottom of the
-                // frame — exactly where the subtitle is — and playback is
-                // keyboard-driven anyway (Space / Ctrl+Space / Ctrl+Shift+Space).
-                videoEl.controls = false;
-                SrtEditor.setVideo(videoEl);
-                SrtEditor.setVideoName(f.name);
-                shell.onVideoLoaded && shell.onVideoLoaded(videoEl);
-                shell.onVideoNameChanged && shell.onVideoNameChanged();
-                decodeWaveform(f);
-            }
+            if (f) loadMedia(f, f.name);
         });
+
+        // Everything that plays goes through here — picked, dropped or fetched.
+        // The source is always a Blob, never a remote URL: an object URL seeks
+        // instantly and the same Blob is what the waveform is decoded from, so
+        // one read serves both. Audio-only (the transcriber hands over the
+        // interview's mp3) works exactly the same — the frame stays black, the
+        // waveform and the timing do not care.
+        function loadMedia(blob, name) {
+            videoEl.src = URL.createObjectURL(blob);
+            // No native controls: the bar would sit over the bottom of the
+            // frame — exactly where the subtitle is — and playback is
+            // keyboard-driven anyway (Space / Ctrl+Space / Ctrl+Shift+Space).
+            videoEl.controls = false;
+            SrtEditor.setVideo(videoEl);
+            SrtEditor.setVideoName(name);
+            shell.onVideoLoaded && shell.onVideoLoaded(videoEl);
+            shell.onVideoNameChanged && shell.onVideoNameChanged();
+            decodeWaveform(blob);
+        }
+        shell.loadMedia = loadMedia;
 
         // Drag & drop on the whole doc
         document.addEventListener('dragover', e => e.preventDefault());
@@ -79,7 +87,7 @@
             if (f) {
                 const name = (f.name || '').toLowerCase();
                 if (name.endsWith('.json') || name.endsWith('.srt') || f.type.startsWith('text/')) readSubtitleFile(f);
-                else { videoEl.src = URL.createObjectURL(f); videoEl.controls = false; SrtEditor.setVideo(videoEl); SrtEditor.setVideoName(f.name); shell.onVideoLoaded && shell.onVideoLoaded(videoEl); shell.onVideoNameChanged && shell.onVideoNameChanged(); decodeWaveform(f); }
+                else loadMedia(f, f.name);
             }
         });
 
@@ -194,12 +202,32 @@
         let params;
         try { params = new URLSearchParams(window.location.search); } catch (e) { return null; }
         const url = params.get('json') || params.get('srt');
-        if (!url) return null;
+        const media = params.get('media');
+        if (!url && !media) return null;
         const isJson = !!params.get('json');
-        const base = params.get('name') || decodeURIComponent(url).replace(/^.*\//, '').replace(/\.[^/.]+$/, '') || 'transcript';
+        const base = params.get('name') || decodeURIComponent(url || media).replace(/^.*\//, '').replace(/\.[^/.]+$/, '') || 'transcript';
+
+        // The media is fetched whole, as a Blob, so playback can seek and the
+        // waveform can be decoded from the same read. It comes second: the
+        // subtitles are the point, and a slow or missing audio file must not
+        // hold them up or take the page down with it.
+        const withMedia = (r) => {
+            if (!media || !shell.loadMedia) return r;
+            return fetch(media)
+                .then(res => { if (!res.ok) throw new Error(`${res.status} ${res.statusText}`); return res.blob(); })
+                .then(blob => { shell.loadMedia(blob, params.get('mediaName') || 'audio'); return r; })
+                .catch(err => {
+                    shell.toast('Subtitles loaded, but the audio did not: ' +
+                                (err && err.message ? err.message : 'load failed'));
+                    return r;
+                });
+        };
+
+        if (!url) return Promise.resolve().then(() => withMedia(base));
         return fetch(url)
             .then(r => { if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.text(); })
             .then(text => { shell.loadSubtitleText(text, base, isJson); return base; })
+            .then(withMedia)
             .catch(err => {
                 shell.toast('Could not open the file it was pointed at: ' +
                             (err && err.message ? err.message : 'load failed'));

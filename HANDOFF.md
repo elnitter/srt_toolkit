@@ -23,9 +23,17 @@ model is not what the user wants. Do not build on it until that is settled.
    hunting for the file in a picker. Note that a `file://` visit and a
    `127.0.0.1` visit are **different origins**, so they do not share the
    localStorage session.
-   The three loaders behind the picker collapsed into one:
-   `loadSubtitleText(text, base, isJson)`, shared by the file input, the drop
-   handler and the URL.
+   `?media=<url>&mediaName=<name>` loads the audio or video the same way, so
+   the page opens ready to play with a waveform. It is fetched **whole, as a
+   Blob** — an object URL seeks instantly and the waveform is decoded from the
+   same read, which is what avoids needing HTTP range requests from whatever is
+   serving it. It comes second and cannot take the subtitles down with it: a
+   media failure is a toast saying the subtitles loaded but the audio did not.
+   Audio-only is a normal case (the transcriber hands over the interview's
+   mp3) — the preview frame stays black, everything else works.
+   The loaders behind the pickers collapsed into two entry points:
+   `loadSubtitleText(text, base, isJson)` and `loadMedia(blob, name)`, each
+   shared by the file input, the drop handler and the URL.
 
 1. **The quicksheet lost its "Shortcuts" title bar.** The sheet holds the
    Options section as well as the key list, so a header naming only one of them
@@ -530,7 +538,9 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   wiring (plain-key handler skips ⌘/Ctrl/Alt combos), `renderLegend` (grouped
   quicksheet), `bindLegendToggle` (collapsible sidebar, persisted),
   `makeFloating` (drag/move/resize, persisted rect) + `lockAspect` (ties a
-  floater to the loaded video's width/height ratio). `loadSubtitleText(text, base,
+  floater to the loaded video's width/height ratio). `loadMedia(blob, name)` is
+  the single entry point for anything that plays — picked, dropped or fetched —
+  and always works from a Blob, so playback and the waveform share one read. `loadSubtitleText(text, base,
   isJson)` is the single entry point for all three formats — a `.json` carrying
   the project marker goes to `SrtEditor.loadProject`, any other `.json` to
   `SrtEditor.loadJSON`,
