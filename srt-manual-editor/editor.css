@@ -443,6 +443,13 @@
     background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-text);
 }
 .me-retime-off:hover { border-color: var(--warning-text); }
+/* 9:16 line-count preview badge (3 / 4) — same pill as .me-retime, its own
+   color so it isn't mistaken for the retiming state. Preview-only: it never
+   implies the real break or the downloaded .srt changed. */
+.me-vline {
+    background: var(--surface-2); border-color: var(--border-strong); color: var(--text);
+}
+.me-vline:hover { border-color: var(--primary); color: var(--primary); }
 
 /* Main split: narrow nav list + big editor */
 .me-main { display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: start; }

@@ -36,6 +36,64 @@
 
     const wordText = tok => (typeof tok === 'string') ? tok : String(tok.t);
 
+    // ── 9:16 line-count PREVIEW (keys 3 / 4) ────────────────────────────────
+    // A 16:9 caption is 2 lines everywhere in this tool — line1/line2 IS the
+    // subtitle model (editing, undo, project files, the downloaded .srt all
+    // read it directly). A 9:16 clip can carry more, shorter lines instead,
+    // but that is a display choice for THIS preview only, not a redesign of
+    // the model: it never touches `s.line1`/`s.line2`, undo, project export,
+    // or `SrtEditor.srtText()` — the .srt you download is always the real
+    // 2-line break. A WeakMap keyed by the sub OBJECT (not `s.id`, which is
+    // just its position and gets renumbered by every split/merge/remove) is
+    // the override store: it rides along for free on any operation that
+    // mutates a sub in place (word push, force 1/2 lines, break move, JSON
+    // retiming), and is naturally dropped — reverting to the normal 2-line
+    // preview — whenever a sub is replaced by a new object (split, merge) or
+    // the whole array is rebuilt (undo/redo, JSON rebuild). That's a feature,
+    // not a bug: content that changed shape is worth re-deciding, not
+    // silently carrying a stale line count.
+    const vLineOverride = new WeakMap();
+
+    // Reflow a flat word list into (up to) `n` lines, balanced by character
+    // count. Each of the n-1 internal breaks independently targets its own
+    // even share of the total length and snaps to the nearest word boundary,
+    // rather than a single running greedy threshold — a greedy pass lets one
+    // long word blow past several thresholds at once and under-fill the line
+    // count, and produces lopsided lines. Two targets can snap to the same
+    // boundary (very few words for `n`), which is why the result may have
+    // fewer than `n` lines — there is no room to force more.
+    function reflowLines(words, n) {
+        const toks = words.map(wordText);
+        if (!toks.length) return [];
+        n = Math.min(n, toks.length);
+        if (n <= 1) return [toks.join(' ')];
+        const cum = []; // cum[i] = char offset at the END of word i (incl. its leading space)
+        let running = 0;
+        toks.forEach((w, i) => {
+            running += w.length + (i > 0 ? 1 : 0);
+            cum.push(running);
+        });
+        const total = cum[cum.length - 1];
+        const breaks = new Set();
+        for (let i = 1; i < n; i++) {
+            const targetOffset = (total * i) / n;
+            let bestIdx = 0, bestDiff = Infinity;
+            for (let w = 0; w < cum.length - 1; w++) {
+                const diff = Math.abs(cum[w] - targetOffset);
+                if (diff < bestDiff) { bestDiff = diff; bestIdx = w; }
+            }
+            breaks.add(bestIdx);
+        }
+        const lines = [];
+        let start = 0;
+        Array.from(breaks).sort((a, b) => a - b).forEach(b => {
+            lines.push(toks.slice(start, b + 1).join(' '));
+            start = b + 1;
+        });
+        lines.push(toks.slice(start).join(' '));
+        return lines;
+    }
+
     // ── Neighbour previews (small + grey, above and below the screen) ───────
     // Clicking word k of the PREVIOUS subtitle pulls k and everything after it
     // into the current one; clicking word k of the NEXT subtitle pulls
@@ -131,10 +189,23 @@
             + ' Press T to toggle.';
     }
 
+    // 9:16 line-count preview badge (3 / 4). Shown only while the ACTIVE
+    // subtitle carries an override — see the note above `vLineOverride`.
+    function renderVLineBadge() {
+        const el = $('vlineBadge');
+        if (!el) return;
+        const s = SrtEditor.active();
+        const n = s ? vLineOverride.get(s) : null;
+        el.classList.toggle('hidden', !n);
+        if (!n) return;
+        el.textContent = `▤ ${n}-line preview`;
+    }
+
     function renderSelect() {
         const s = SrtEditor.active();
         renderNeighbours();
         renderRetimeBadge();
+        renderVLineBadge();
         if (!s) {
             $('focusTitle').textContent = 'No subtitle selected';
             $('focusTime').textContent = '';
@@ -190,11 +261,14 @@
         if (!cap) return;
         cap.innerHTML = '';
         if (!s) return;
-        [s.line1, s.line2].forEach(line => {
-            if (!line || !line.length) return;
+        const n = vLineOverride.get(s);
+        const lines = n
+            ? reflowLines([...s.line1, ...s.line2], n)
+            : [s.line1, s.line2].filter(l => l && l.length).map(l => l.map(wordText).join(' '));
+        lines.forEach(text => {
             const div = document.createElement('div');
             div.className = 'me-float-line';
-            div.textContent = line.map(wordText).join(' ');
+            div.textContent = text;
             cap.appendChild(div);
         });
     }
@@ -310,6 +384,8 @@
         { label: 'Re-apply the line break (auto two-line split)', keys: ['R'], fn: () => SrtEditor.rebalanceLines() },
         { label: 'Force onto one line (whatever the length)', keys: ['1'], fn: () => SrtEditor.forceOneLine() },
         { label: 'Force onto two lines (whatever the length)', keys: ['2'], fn: () => SrtEditor.forceTwoLines() },
+        { label: 'Preview onto 3 lines (9:16 only — preview, not the real break)', keys: ['3'], fn: () => setVLinePreview(3) },
+        { label: 'Preview onto 4 lines (9:16 only — preview, not the real break)', keys: ['4'], fn: () => setVLinePreview(4) },
         { label: 'Split here into two subtitles', keys: ['Enter', 'S'], fn: () => SrtEditor.split() },
         { label: 'Merge with next subtitle', keys: ['M'], fn: () => SrtEditor.mergeNext() },
         { label: 'Merge with previous subtitle', keys: ['N'], fn: () => SrtEditor.mergePrevious() },
@@ -485,6 +561,30 @@
         applyCaptionStyle();
     }
 
+    // Keys 3 / 4 — set (or replace) the active subtitle's preview line count.
+    // 9:16 only: on a landscape clip the real 2-line break is already what
+    // ships, so there is nothing for a wider preview to demonstrate.
+    function setVLinePreview(n) {
+        if (capOrient !== 'portrait') { SrtShell.toast('3/4-line preview is for 9:16 video only'); return; }
+        const s = SrtEditor.active();
+        if (!s) return;
+        if (vLineOverride.get(s) === n) { SrtShell.toast(`Already previewing ${n} lines`); return; }
+        vLineOverride.set(s, n);
+        renderVLineBadge();
+        renderPreviewCaption(s);
+        SrtShell.toast(`Previewing ${n} lines — preview only, the .srt is unaffected. Press 2 to clear.`);
+    }
+    // Key 2 also clears the preview override (see the forceTwoLines binding
+    // below) — a real force to two lines should show two lines.
+    function clearVLinePreview() {
+        const s = SrtEditor.active();
+        if (!s || !vLineOverride.has(s)) return;
+        vLineOverride.delete(s);
+        renderVLineBadge();
+        renderPreviewCaption(s);
+    }
+    $('vlineBadge')?.addEventListener('click', clearVLinePreview);
+
     try {
         const savedFs = parseFloat(window.localStorage.getItem(CAP_FS_KEY));
         if (capFsEl && !isNaN(savedFs)) capFsEl.value = savedFs;
@@ -516,6 +616,7 @@
         { title: 'Navigate', keys: [
             ['← / →', 'move break point'], ['R', 're-apply the line break'],
             ['1 / 2', 'force one / two lines'],
+            ['3 / 4', '9:16 only: preview 3 / 4 lines (not the real break)'],
             ['↓ / ↑ or J / K', 'next / prev subtitle'],
             ['Enter / S', 'split subtitle'],
         ]},
@@ -730,7 +831,9 @@
         's': 'split',
         'r': () => SrtEditor.rebalanceLines(),
         '1': () => SrtEditor.forceOneLine(),
-        '2': () => SrtEditor.forceTwoLines(),
+        '2': () => { SrtEditor.forceTwoLines(); clearVLinePreview(); },
+        '3': () => setVLinePreview(3),
+        '4': () => setVLinePreview(4),
         't': () => SrtEditor.toggleRetiming(),
         'e': () => SrtEditor.enterEdit(),
         'Delete': 'remove',

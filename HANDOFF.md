@@ -141,6 +141,41 @@ burned-in-subtitle preview over the floating video and are not flagged.)
     regardless of the row's visibility, so a stop can still be pre-set before a
     JSON import — the picker's own "applies to the next JSON import" footer
     (item 2) still covers that case.
+11. **9:16-only 3/4-line caption PREVIEW (keys `3` / `4`), deliberately
+    preview-only.** The subtitle model is `line1`/`line2` everywhere in this
+    tool — editing, undo, project files, and the downloaded `.srt` (via
+    `SrtEditor.srtText()`) all read those two fields directly, and none of
+    that changed. `3` / `4` set (or replace) the ACTIVE subtitle's line count
+    in a **`WeakMap` keyed by the sub object itself**, gated to when a 9:16
+    clip is loaded (`capOrient === 'portrait'`, from item 7/8's orientation
+    tracking) — a landscape clip toasts and no-ops. `reflowLines()` (app.js,
+    new — not `SrtEngine`) then re-splits `[...line1, ...line2]`'s flat word
+    list into up to `n` lines for the **floating-video caption only**: each of
+    the `n-1` breaks independently targets its own even share of the total
+    character length and snaps to the nearest word boundary (a single
+    running-greedy threshold, tried first, let one long word blow past
+    several thresholds at once and under-fill the line count — see the
+    algorithm's own comment). `2` (the real "force two lines" action) also
+    clears the override, and a `▤ N-line preview` badge next to the retiming
+    badge (`#vlineBadge`, same `.me-retime` pill, click to clear) makes clear
+    you're looking at a reflow, not the editable break.
+    **Keying by the sub object, not `s.id`** (item 10's note about `id` being
+    a renumbered position, not an identity, applies here too) means the
+    override rides along for free through any operation that mutates a sub
+    in place (word push, force 1/2 lines, break move, JSON retiming) and is
+    silently dropped — reverting to the normal 2-line preview — whenever a
+    sub is replaced by a new object (split, merge) or `state.subs` is rebuilt
+    wholesale (undo/redo: `editor-core.js`'s `restore()` swaps in a fresh
+    `snapshot()` copy of every sub, even ones the edit didn't touch — so
+    undoing/redoing ANYTHING drops every override in the file, not just the
+    touched cue). That is accepted, not a bug to fix: content whose shape
+    changed is worth re-deciding, and it is what keeps this feature from ever
+    touching `editor-core.js`.
+    **This does not solve "ship a real 3/4-line 9:16 `.srt`"** — that was
+    proposal B/C in the design discussion (reflow at download time, or
+    persist the override durably); this is deliberately proposal A, the
+    lowest-risk one, chosen to validate the idea before spending the
+    `editor-core.js`/download-path work that a real export would need.
 
 ## Earlier rounds
 
@@ -217,6 +252,16 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
   so an idle press doesn't fill the undo stack and browser history.
   Neither sticks against later automatic wrapping: an edit, split, merge or word
   move goes through `setLines` and re-wraps normally.
+- **9:16 3/4-line caption preview** (`3` / `4`, app.js only — not
+  `SrtEditor`): unlike everything else on this list, this does **not** touch
+  `line1`/`line2`. It only reflows the floating-video caption for a currently
+  loaded 9:16 clip, into up to 3 or 4 lines instead of 2, so you can eyeball
+  how a cue would read with shorter lines. The real break, the editing
+  screen, undo, project files, and the downloaded `.srt` are all unaffected —
+  see round 11 in "Recent changes" for the full design and why (proposal A of
+  three options, chosen deliberately as the lowest-risk one). No-ops with a
+  toast on a landscape (or no) video. A `▤ N-line preview` badge next to the
+  retiming badge shows it's active; `2`, or clicking the badge, clears it.
 - **Re-apply the line break** (`R`, `rebalanceLines`): runs the engine's
   `splitTextIntoTwoLines` over the subtitle as it now stands and puts the break
   where the balance + grammar ranking wants it. Word moves, pushes, pulls and
@@ -661,6 +706,7 @@ expectations moved with it (3400 → 3320, 2000 → 1920).
 | `← / →` | Move breakpoint word-by-word |
 | `R` | Re-apply the engine's two-line split to this subtitle |
 | `1` / `2` | Force onto one line / two lines, whatever the length |
+| `3` / `4` | 9:16 only: PREVIEW the floating caption reflowed onto 3 / 4 lines (not the real break — `2` or clicking the badge clears it) |
 | `T` | JSON retiming on / off (splits + word moves) |
 | click word | Set breakpoint after that word |
 | `Enter` / `S` | Split subtitle into two at the breakpoint |

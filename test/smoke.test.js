@@ -1467,6 +1467,60 @@ async function testVideoPreview() {
         assert.ok(h2 > w2, `portrait frame is taller than it is wide (${w2}×${h2})`);
         assert.ok(Math.abs(w2 / h2 - 9 / 16) < 0.05, `frame locked to 9:16 (${w2}×${h2})`);
 
+        // 9:16-only line-count PREVIEW (keys 3 / 4): a display-only reflow of
+        // the floating caption. It must never touch the real line1/line2
+        // break, the export, or require a 9:16 clip to even try — but must be
+        // a no-op without one.
+        const video = doc.getElementById('video');
+        const badge = doc.getElementById('vlineBadge');
+        const key = k => doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true }));
+        const before = Ed.subText(Ed.active());
+        const beforeSrt = Ed.srtText();
+
+        // Still landscape (from the 16:9 lockAspect above) — no real video
+        // `loadedmetadata` has fired yet, so 3 is a no-op.
+        key('3');
+        assert.ok(badge.classList.contains('hidden'), '3 is a no-op before any 9:16 video has loaded');
+
+        Object.defineProperty(video, 'videoWidth', { value: 1080, configurable: true });
+        Object.defineProperty(video, 'videoHeight', { value: 1920, configurable: true });
+        video.dispatchEvent(new window.Event('loadedmetadata'));
+
+        key('3');
+        const preview3 = Array.from(cap.querySelectorAll('.me-float-line')).map(d => d.textContent);
+        assert.ok(preview3.length > 2, `3 reflows the preview onto more than 2 lines (got ${preview3.length})`);
+        assert.ok(preview3.length <= 3, `3 reflows the preview onto at most 3 lines (got ${preview3.length})`);
+        assert.strictEqual(preview3.join(' '), before.replace('\n', ' '), 'the reflowed preview carries the same words, only re-broken');
+        assert.strictEqual(Ed.subText(Ed.active()), before, 'the real line1/line2 break is untouched by the preview');
+        assert.strictEqual(Ed.srtText(), beforeSrt, 'the exported .srt is untouched by the preview');
+        assert.ok(!badge.classList.contains('hidden'), 'the badge shows while a preview override is active');
+        assert.ok(/3-line/.test(badge.textContent), `the badge names the active line count (got "${badge.textContent}")`);
+
+        key('4');
+        const preview4 = Array.from(cap.querySelectorAll('.me-float-line')).map(d => d.textContent);
+        assert.ok(preview4.length > 2 && preview4.length <= 4, `4 replaces it with up to 4 lines (got ${preview4.length})`);
+        assert.strictEqual(preview4.join(' '), before.replace('\n', ' '), '4 still carries the same words');
+
+        // 2 — the real "force two lines" key — also clears the preview.
+        key('2');
+        assert.ok(badge.classList.contains('hidden'), '2 clears the preview override and re-hides the badge');
+        assert.strictEqual(
+            Array.from(cap.querySelectorAll('.me-float-line')).map(d => d.textContent).join('\n'),
+            Ed.subText(Ed.active()), 'the caption is back to the real two-line break');
+
+        // Clicking the badge is the other way to clear it.
+        key('4');
+        assert.ok(!badge.classList.contains('hidden'), '4 sets the override again');
+        badge.click();
+        assert.ok(badge.classList.contains('hidden'), 'clicking the badge clears the override');
+
+        // Back to landscape: 3 / 4 are 9:16-only, so they no-op there too.
+        Object.defineProperty(video, 'videoWidth', { value: 1920, configurable: true });
+        Object.defineProperty(video, 'videoHeight', { value: 1080, configurable: true });
+        video.dispatchEvent(new window.Event('loadedmetadata'));
+        key('3');
+        assert.ok(badge.classList.contains('hidden'), '3 is a no-op back on a 16:9 clip');
+
         // Deselecting clears the preview rather than leaving a stale cue on it.
         Ed.remove();
         assert.strictEqual(cap.children.length, 0, 'no subtitle selected leaves the preview empty');
@@ -1474,7 +1528,6 @@ async function testVideoPreview() {
         // Caption font size + alignment default per the loaded clip's own shape,
         // driven off the video element's real `loadedmetadata` event (not
         // `SrtShell.lockAspect` directly, which the aspect assertions above use).
-        const video = doc.getElementById('video');
         const capFsEl = doc.getElementById('meCapFontSize');
         const capAlignEl = doc.getElementById('meCapAlign');
         Object.defineProperty(video, 'videoWidth', { value: 1920, configurable: true });

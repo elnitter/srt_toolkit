@@ -45,6 +45,11 @@
                     <!-- JSON retiming state (T). Shown only for JSON imports,
                          where the word timings actually exist. -->
                     <button type="button" class="me-retime hidden" id="retimeBadge"></button>
+                    <!-- 9:16-only preview of this cue over 3 or 4 lines (keys 3 / 4).
+                         PREVIEW ONLY — it reflows the floating-video caption, not the
+                         real line1/line2 break; the editing screen and the downloaded
+                         .srt are unaffected. Click clears it (same as pressing 2). -->
+                    <button type="button" class="me-retime me-vline hidden" id="vlineBadge" title="Preview only — the editable break and the downloaded .srt are unaffected. Click, or press 2, to clear."></button>
                     <span class="me-time" id="focusTime"></span>
                 </span>
             </div>
